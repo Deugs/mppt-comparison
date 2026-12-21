@@ -26,6 +26,11 @@ T.~Esram and P.~L. Chapman, ``Comparison of photovoltaic array maximum power
   point tracking techniques,'' \emph{IEEE Transactions on Energy Conversion},
   vol.~22, no.~2, pp. 439--449, 2007.
 
+\bibitem{patel2008maximum}
+H.~Patel and V.~Agarwal, ``Maximum power point tracking scheme for {PV} systems
+  operating under partially shaded conditions,'' \emph{IEEE Transactions on
+  Industrial Electronics}, vol.~55, no.~4, pp. 1689--1698, 2008.
+
 \bibitem{femia2005optimization}
 N.~Femia, G.~Petrone, G.~Spagnuolo, and M.~Vitelli, ``Optimization of perturb
   and observe maximum power point tracking method,'' \emph{IEEE Transactions on
@@ -170,6 +175,26 @@ S.~M. Ashraf, M.~S.~B. Arif, M.~Khouj, S.~M. Ayob, and M.~I. Masud,
 W.~De~Soto, S.~A. Klein, and W.~A. Beckman, ``Improvement and validation of a
   model for photovoltaic array performance,'' \emph{Solar Energy}, vol.~80,
   no.~1, pp. 78--88, 2006.
+
+\bibitem{friedman1937use}
+M.~Friedman, ``The use of ranks to avoid the assumption of normality implicit
+  in the analysis of variance,'' \emph{Journal of the American Statistical
+  Association}, vol.~32, no. 200, pp. 675--701, 1937.
+
+\bibitem{holm1979simple}
+S.~Holm, ``A simple sequentially rejective multiple test procedure,''
+  \emph{Scandinavian Journal of Statistics}, vol.~6, no.~2, pp. 65--70, 1979.
+
+\bibitem{cohen1988statistical}
+J.~Cohen, \emph{Statistical Power Analysis for the Behavioral Sciences},
+  2nd~ed.\hskip 1em plus 0.5em minus 0.4em\relax Hillsdale, NJ: Lawrence
+  Erlbaum Associates, 1988.
+
+\bibitem{schuirmann1987comparison}
+D.~J. Schuirmann, ``A comparison of the two one-sided tests procedure and the
+  power approach for assessing the equivalence of average bioavailability,''
+  \emph{Journal of Pharmacokinetics and Biopharmaceutics}, vol.~15, no.~6, pp.
+  657--680, 1987.
 
 \bibitem{ortizmunoz2025hybrid}
 D.~Ortiz-Munoz, D.~Luviano-Cruz, L.~A. Perez-Dominguez, A.~G.
