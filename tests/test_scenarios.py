@@ -335,6 +335,91 @@ def test_run_full_sweep_produces_expected_columns_and_algorithms(pv_model_stc):
     assert set(df["scenario"]) == expected_scenarios
 
 
+def test_run_full_sweep_trains_topology_correct_q_learning_for_partial_shading(
+    pv_model_stc,
+):
+    """CLAUDE.md Phase 5 / major-revision remediation: a peer reviewer
+    correctly identified that run_full_sweep previously reused the
+    single-module-trained q_learning agent (wrong voltage binning, never
+    trained on any shading pattern) for every partial-shading scenario. This
+    exercises that wiring end-to-end (not just the per-function unit tests
+    in test_q_learning.py) -- the smoke test above only covers p_and_o,
+    which never touched this code path at all."""
+    from src.algorithms.p_and_o import PerturbObserve
+    from src.algorithms.q_learning import QLearning, train_q_learning
+    from src.pv_model import extract_two_diode_parameters
+    from src.scenarios_partial_shading import PARTIAL_SHADING_SCENARIOS
+
+    params = extract_two_diode_parameters(
+        voc=config.PANEL_VOC_STC,
+        isc=config.PANEL_ISC_STC,
+        vmp=config.PANEL_VMP_STC,
+        imp=config.PANEL_IMP_STC,
+    )
+    q_agent = QLearning()
+    train_q_learning(q_agent, pv_model_stc, episodes=50, steps_per_episode=5)
+    algorithms = {"p_and_o": PerturbObserve(), "q_learning": q_agent}
+
+    df = scenarios.run_full_sweep(
+        algorithms, pv_model_stc, params, num_runs=1, log=lambda msg: None
+    )
+
+    q_rows = df[(df["algorithm"] == "q_learning") & (df["scenario"].isin(PARTIAL_SHADING_SCENARIOS))]
+    assert len(q_rows) > 0
+    assert set(q_rows["ql_condition"]) == {"held_out"}
+    # q_rows exist and are finite (no crash from the wrong voltage_max
+    # silently producing nonsense/NaN tracking) for every partial-shading
+    # scenario, across both the 2-module and 3-module topologies.
+    assert q_rows["value"].notna().all()
+
+
+def test_run_full_sweep_wires_correct_sample_period_for_periodic_scan_under_partial_shading(
+    pv_model_stc,
+):
+    """CLAUDE.md Phase 5 / major-revision remediation: the periodic-scan
+    global-search baseline (added specifically to escape local maxima under
+    partial shading -- see algorithms/periodic_scan.py) was silently reusing
+    a PeriodicScan instance built with the single-module default
+    sample_period_s=config.MPPT_SAMPLE_PERIOD_S (1 ms) for partial-shading
+    scenarios, which actually sample at
+    config.PARTIAL_SHADING_SAMPLE_PERIOD_S (10 ms) instead. That 10x
+    mismatch meant a 2 s partial-shading scenario (200 actual step() calls)
+    never completed even one 0.5 s scan period (500 calls at the assumed
+    rate), so periodic_scan silently degraded to its internal P&O tracker
+    alone for every partial-shading scenario -- found directly: before the
+    fix, periodic_scan's partial-shading convergence_rate was bit-for-bit
+    identical to p_and_o's on every pattern, defeating the entire point of
+    adding a global-search baseline. test_periodic_scan.py's own
+    "relocates_global_mpp" test did not catch this because it constructs a
+    `PeriodicScan(sample_period_s=...)` directly rather than exercising
+    run_full_sweep's actual production wiring. This test does: with
+    identical per-run seeds (same initial duty cycle) across algorithms, a
+    correctly-wired periodic_scan should diverge from p_and_o's
+    per-run values once it actually scans; a reintroduced wiring bug would
+    make the two columns bit-identical."""
+    from src.algorithms.p_and_o import PerturbObserve
+    from src.algorithms.periodic_scan import PeriodicScan
+    from src.pv_model import extract_two_diode_parameters
+
+    params = extract_two_diode_parameters(
+        voc=config.PANEL_VOC_STC,
+        isc=config.PANEL_ISC_STC,
+        vmp=config.PANEL_VMP_STC,
+        imp=config.PANEL_IMP_STC,
+    )
+    algorithms = {"p_and_o": PerturbObserve(), "periodic_scan": PeriodicScan()}
+    df = scenarios.run_full_sweep(
+        algorithms, pv_model_stc, params, num_runs=5, log=lambda msg: None
+    )
+
+    pivot = df[
+        (df["scenario"] == "partial_shading_complex_pattern_a")
+        & (df["metric"] == "tracking_efficiency_pct")
+    ].pivot(index="run_id", columns="algorithm", values="value")
+
+    assert not pivot["periodic_scan"].equals(pivot["p_and_o"])
+
+
 def test_run_full_sweep_skips_computational_burden_when_baseline_absent(pv_model_stc):
     """A fuzzy-variants-only sweep has no "p_and_o" entry to normalize
     against -- must skip the computational-burden step rather than KeyError

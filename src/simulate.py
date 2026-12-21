@@ -18,7 +18,8 @@ state-space model in converter.py, which characterizes the converter itself
 rather than the PV-source/converter interaction.
 """
 
-from scipy.optimize import brentq
+import numpy as np
+from scipy.optimize import brentq, minimize_scalar
 
 from . import config
 from .pv_model import photocurrent
@@ -100,3 +101,97 @@ def pv_string_operating_point(
     i = brentq(residual, 1e-6, max_current * 1.01, xtol=1e-7, maxiter=100)
     v = pv_string.voltage_at_current(i, irradiances, temperature_c)
     return v, i
+
+
+def reachable_mpp(
+    pv_model,
+    irradiance: float = config.STC_IRRADIANCE,
+    temperature_c: float = config.STC_TEMPERATURE_C,
+    load_resistance: float = config.CONVERTER_LOAD_RESISTANCE,
+    duty_min: float = config.MPPT_DUTY_MIN,
+    duty_max: float = config.MPPT_DUTY_MAX,
+):
+    """Find the true achievable MPP given the boost converter's reachable set.
+
+    `TwoDiodeModel.find_mpp` searches the unconstrained PV curve over all V,
+    but a boost converter driven at duty cycle D can only present the PV
+    source with R_in = R_load*(1-D)^2 (`effective_input_resistance` above).
+    With D clamped to [duty_min, duty_max], R_in is itself clamped to a
+    sub-range of R_load, so some irradiance/temperature points have an
+    unconstrained MPP voltage that no valid duty cycle can actually produce
+    (documented in CLAUDE.md's "Note on IncCond/SMC duty-cycle-clamp bug":
+    at 200 W/m^2 the true MPP needs R_in ~= 18.6 Ohm, but R_load = 9.2 Ohm
+    means R_in can never exceed R_load*(1-duty_min)^2 < R_load). Using the
+    unconstrained MPP as the efficiency/convergence reference in that regime
+    makes "tracking efficiency" and "convergence within 2%" compare actual
+    power against a target the plant cannot reach at any duty cycle -- this
+    function is the reachable-set-correct replacement for that reference.
+
+    Searches duty cycle (not voltage) directly, reusing `pv_operating_point`
+    so the search is automatically consistent with whatever operating point
+    each algorithm's own duty-cycle perturbations can actually reach. Bounded
+    scalar search assumes power is unimodal in duty cycle over
+    [duty_min, duty_max], which holds for a single module under uniform
+    illumination (same unimodality `TwoDiodeModel.find_mpp` already relies
+    on, just reparametrized from V to D).
+
+    Returns:
+        (duty_cycle, voltage, current, power) at the reachable MPP.
+    """
+
+    def neg_power(d: float) -> float:
+        v, i = pv_operating_point(pv_model, d, load_resistance, irradiance, temperature_c)
+        return -(v * i)
+
+    result = minimize_scalar(
+        neg_power,
+        bounds=(duty_min, duty_max),
+        method="bounded",
+        options={"xatol": 1e-5},
+    )
+    d = result.x
+    v, i = pv_operating_point(pv_model, d, load_resistance, irradiance, temperature_c)
+    return d, v, i, v * i
+
+
+def reachable_global_mpp(
+    pv_string,
+    irradiances,
+    temperature_c: float = config.STC_TEMPERATURE_C,
+    load_resistance: float = config.CONVERTER_LOAD_RESISTANCE,
+    duty_min: float = config.MPPT_DUTY_MIN,
+    duty_max: float = config.MPPT_DUTY_MAX,
+    num_points: int = 300,
+):
+    """String/partial-shading counterpart to `reachable_mpp`.
+
+    `PVString.find_global_mpp` has the same unconstrained-search problem as
+    `TwoDiodeModel.find_mpp`, compounded by partial shading: bypass diodes
+    create multiple local maxima not just in V but in D too, so (unlike
+    `reachable_mpp`) this can't assume unimodality and uses a dense grid scan
+    over duty cycle instead of a bounded search -- the same reasoning
+    `find_global_mpp` already uses for its dense current sweep, just
+    reparametrized to duty cycle so the result respects the converter's
+    reachable set.
+
+    Returns:
+        (duty_cycle, voltage, current, power) at the reachable global MPP.
+    """
+    duty_cycles = np.linspace(duty_min, duty_max, num_points)
+    powers = np.empty(num_points)
+    voltages = np.empty(num_points)
+    currents = np.empty(num_points)
+    for idx, d in enumerate(duty_cycles):
+        v, i = pv_string_operating_point(
+            pv_string, d, irradiances, load_resistance, temperature_c
+        )
+        voltages[idx] = v
+        currents[idx] = i
+        powers[idx] = v * i
+    peak_index = int(np.argmax(powers))
+    return (
+        duty_cycles[peak_index],
+        voltages[peak_index],
+        currents[peak_index],
+        powers[peak_index],
+    )

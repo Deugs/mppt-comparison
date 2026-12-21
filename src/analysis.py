@@ -32,6 +32,22 @@ This module turns that raw table into:
     treatment, restricted to the 3 fuzzy rule-base variants instead of the
     5 core algorithms, so the "5x5 matches 7x7" sensitivity claim rests on
     a real test rather than eyeballing overlapping confidence intervals.
+  - `run_pairwise_ttests()` also reports a Wilcoxon signed-rank statistic/
+    p-value alongside the paired t-test (CLAUDE.md Phase 5 / major-revision
+    remediation: a peer reviewer correctly noted that tracking_efficiency_pct
+    is ceiling-bounded and heteroscedastic across algorithms -- std ranging
+    from ~0.12 to ~15.7 in the pre-fix data -- so a rank-based, distribution-
+    free companion belongs next to the t-test the same way run_friedman_test
+    already complements run_anova()).
+  - `run_tost()`: a real two one-sided tests (TOST) equivalence test
+    (Schuirmann, 1987), for when the claim being made is "practically
+    equivalent," not just "no significant difference" -- CLAUDE.md Phase 5 /
+    major-revision remediation: a peer reviewer correctly pointed out that
+    the previous "5x5 vs 7x7 statistically indistinguishable" claim rested
+    on eyeballing overlapping confidence intervals, which is neither
+    necessary nor sufficient for equivalence (failing to reject a null of
+    "no difference" is not the same as establishing the difference is
+    small).
 
 Non-convergence handling (see CLAUDE.md's Q-learning/partial-shading Known
 Risks): `convergence_time_s`/`settling_time_s` are NaN whenever a run never
@@ -43,6 +59,22 @@ surface). A plain `nanmean` over such a group returns NaN and looks like
 "no data" rather than "total, informative failure" -- so `summarize()`
 additionally emits a `<metric>_rate` row (fraction of runs that converged/
 settled, with a Wilson-score 95% CI) computed *before* any NaN-dropping.
+
+What "Monte Carlo" randomizes here (CLAUDE.md Phase 5 / major-revision
+remediation, flagged per a peer reviewer's request to state this plainly
+rather than leave it implicit): confirmed directly against
+scenarios.run_monte_carlo() -- the only two sources of run-to-run randomness
+are (1) a uniformly-randomized initial duty cycle, every scenario, every
+algorithm, and (2) +/-1% Gaussian sensor noise on V/I, but only in the
+sensor_noise_robustness scenario specifically (`Scenario.sensor_noise_std_frac`
+is 0.0 everywhere else). The PV/converter physics, irradiance/temperature
+profiles, and (for q_learning) the trained Q-table are otherwise identical
+across all 50 runs of a given (algorithm, scenario) pair -- this is a
+real, if narrow, design choice, not an oversight: it isolates sensitivity to
+starting condition and measurement noise specifically, rather than claiming
+to characterize variability from every possible real-world randomness
+source (e.g. no randomized irradiance-profile realizations, no inter-panel
+manufacturing variation).
 
 Note for whoever reads statistical_tests.csv next: the same near-constant
 metric groups that trigger scipy's ConstantInputWarning/precision-loss
@@ -69,12 +101,21 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-# The 5 algorithms spanning CLAUDE.md's 4 MPPT paradigms -- the comparison
-# the paper's ANOVA/t-tests are actually about. The fuzzy rule-base variants
+# The 6 algorithms compared in the paper's ANOVA/t-tests: the 5 spanning
+# CLAUDE.md's 4 MPPT paradigms (perturbative/rule-based/learning-based/
+# model-based), plus the periodic voltage-scan global-search baseline added
+# during major-revision remediation. The fuzzy rule-base variants
 # (fuzzy_5x5, fuzzy_3x3) are a within-paradigm ablation, not a competing
 # paradigm, so they're compared separately (see fuzzy_sensitivity_table)
 # rather than folded into this set by default.
-CORE_ALGORITHMS = ("p_and_o", "inc_cond", "fuzzy_logic", "q_learning", "sliding_mode")
+CORE_ALGORITHMS = (
+    "p_and_o",
+    "inc_cond",
+    "fuzzy_logic",
+    "q_learning",
+    "sliding_mode",
+    "periodic_scan",
+)
 FUZZY_VARIANT_ALGORITHMS = ("fuzzy_logic", "fuzzy_5x5", "fuzzy_3x3")
 
 # _computational_burden rows are a single fixed-operating-point measurement
@@ -288,6 +329,18 @@ def holm_bonferroni(p_values) -> list:
     return adjusted
 
 
+def _wilcoxon_signed_rank(a: np.ndarray, b: np.ndarray) -> tuple:
+    """Wilcoxon signed-rank statistic/p-value for paired samples a, b, or
+    (nan, nan) if scipy can't compute one (e.g. every paired difference is
+    exactly zero -- scipy.stats.wilcoxon raises for that with its default
+    zero_method, a genuinely undefined case, not a bug to work around)."""
+    try:
+        stat, p_value = stats.wilcoxon(a, b)
+        return float(stat), float(p_value)
+    except ValueError:
+        return float("nan"), float("nan")
+
+
 def run_pairwise_ttests(
     df: pd.DataFrame, scenario: str, metric: str, algorithms=CORE_ALGORITHMS
 ) -> list:
@@ -295,6 +348,11 @@ def run_pairwise_ttests(
     `algorithms` for one (scenario, metric), paired by run_id -- valid
     because CLAUDE.md's Monte Carlo design uses identical random seeds
     across algorithms at each run index (scenarios.run_monte_carlo).
+
+    Also reports a Wilcoxon signed-rank statistic/p-value alongside the
+    t-test (see module docstring) -- a distribution-free companion for
+    ceiling-bounded/heteroscedastic metrics like tracking_efficiency_pct,
+    the same way run_friedman_test() complements run_anova().
 
     Drops run_ids where either side of a pair is NaN and records how many
     paired observations survived (n_pairs), rather than erroring or
@@ -320,6 +378,8 @@ def run_pairwise_ttests(
                     "t_stat": float("nan"),
                     "p_value": float("nan"),
                     "cohens_d": float("nan"),
+                    "wilcoxon_stat": float("nan"),
+                    "wilcoxon_p": float("nan"),
                     "note": "one or both algorithms missing from this scenario/metric",
                 }
             )
@@ -338,12 +398,17 @@ def run_pairwise_ttests(
                     "t_stat": float("nan"),
                     "p_value": float("nan"),
                     "cohens_d": float("nan"),
+                    "wilcoxon_stat": float("nan"),
+                    "wilcoxon_p": float("nan"),
                     "note": "insufficient paired data (fewer than 2 runs where both converged)",
                 }
             )
             continue
 
         t_stat, p_value = stats.ttest_rel(paired[algo_a], paired[algo_b])
+        a_values = paired[algo_a].to_numpy()
+        b_values = paired[algo_b].to_numpy()
+        wilcoxon_stat, wilcoxon_p = _wilcoxon_signed_rank(a_values, b_values)
         results.append(
             {
                 "scenario": scenario,
@@ -353,13 +418,113 @@ def run_pairwise_ttests(
                 "n_pairs": n_pairs,
                 "t_stat": float(t_stat),
                 "p_value": float(p_value),
-                "cohens_d": _cohens_d_paired(
-                    paired[algo_a].to_numpy(), paired[algo_b].to_numpy()
-                ),
+                "cohens_d": _cohens_d_paired(a_values, b_values),
+                "wilcoxon_stat": wilcoxon_stat,
+                "wilcoxon_p": wilcoxon_p,
                 "note": None,
             }
         )
     return results
+
+
+def run_tost(
+    df: pd.DataFrame,
+    scenario: str,
+    metric: str,
+    algorithm_a: str,
+    algorithm_b: str,
+    margin: float,
+    alpha: float = 0.05,
+) -> dict:
+    """Two One-Sided Tests (TOST, Schuirmann, 1987) equivalence test between
+    `algorithm_a` and `algorithm_b` for one (scenario, metric), paired by
+    run_id (same pairing as run_pairwise_ttests()).
+
+    `margin` is the equivalence bound, in the metric's own units (e.g. 2.0
+    for tracking_efficiency_pct, matching config.MPPT_CONVERGENCE_THRESHOLD's
+    2% convention) -- there's no metric-agnostic default that makes sense,
+    so it must be supplied explicitly by the caller.
+
+    Tests the two one-sided hypotheses H0_lower: true mean difference <=
+    -margin and H0_upper: true mean difference >= +margin: rejecting both
+    (p_tost, the larger/more conservative of the two one-sided p-values,
+    below `alpha`) supports "practically equivalent within `margin`," which
+    an overlapping-confidence-interval eyeball check does not -- a failure
+    to reject "no difference" is not the same as establishing the
+    difference is small (CLAUDE.md Phase 5 / major-revision remediation).
+
+    Returns p_tost/equivalent as NaN/None with a "note" if fewer than 2
+    paired observations survive. A zero-variance paired-difference case
+    (every run agrees exactly) is handled explicitly rather than dividing by
+    zero: equivalence then depends only on whether that constant difference
+    itself is within `margin`.
+    """
+    sub = df[
+        (df.scenario == scenario)
+        & (df.metric == metric)
+        & (df.algorithm.isin([algorithm_a, algorithm_b]))
+    ]
+    pivot = sub.pivot_table(index="run_id", columns="algorithm", values="value")
+
+    base = {
+        "scenario": scenario,
+        "metric": metric,
+        "algorithm_a": algorithm_a,
+        "algorithm_b": algorithm_b,
+        "margin": margin,
+    }
+    if algorithm_a not in pivot.columns or algorithm_b not in pivot.columns:
+        return {
+            **base,
+            "n_pairs": 0,
+            "mean_diff": float("nan"),
+            "p_tost": float("nan"),
+            "equivalent": None,
+            "note": "one or both algorithms missing from this scenario/metric",
+        }
+
+    paired = pivot[[algorithm_a, algorithm_b]].dropna()
+    n_pairs = len(paired)
+    if n_pairs < 2:
+        return {
+            **base,
+            "n_pairs": n_pairs,
+            "mean_diff": float("nan"),
+            "p_tost": float("nan"),
+            "equivalent": None,
+            "note": "insufficient paired data (fewer than 2 runs where both converged)",
+        }
+
+    diff = (paired[algorithm_a] - paired[algorithm_b]).to_numpy()
+    mean_diff = float(diff.mean())
+    sd_diff = diff.std(ddof=1)
+
+    if sd_diff == 0.0:
+        equivalent = abs(mean_diff) < margin
+        return {
+            **base,
+            "n_pairs": n_pairs,
+            "mean_diff": mean_diff,
+            "p_tost": 0.0 if equivalent else 1.0,
+            "equivalent": equivalent,
+            "note": "paired differences have zero variance (degenerate case)",
+        }
+
+    se = sd_diff / np.sqrt(n_pairs)
+    deg_free = n_pairs - 1
+    t_lower = (mean_diff + margin) / se  # H0: true diff <= -margin
+    t_upper = (mean_diff - margin) / se  # H0: true diff >= +margin
+    p_lower = float(1 - stats.t.cdf(t_lower, deg_free))
+    p_upper = float(stats.t.cdf(t_upper, deg_free))
+    p_tost = max(p_lower, p_upper)
+    return {
+        **base,
+        "n_pairs": n_pairs,
+        "mean_diff": mean_diff,
+        "p_tost": p_tost,
+        "equivalent": bool(p_tost < alpha),
+        "note": None,
+    }
 
 
 def run_friedman_test(
@@ -492,6 +657,33 @@ def fuzzy_sensitivity_stats(df: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+def fuzzy_sensitivity_tost(
+    df: pd.DataFrame,
+    metric: str = "tracking_efficiency_pct",
+    margin: float = 2.0,
+    algorithms=FUZZY_VARIANT_ALGORITHMS,
+) -> pd.DataFrame:
+    """run_tost() between every pair of `algorithms` for `metric`, across
+    every scenario present in `df` -- the real equivalence test behind the
+    fuzzy rule-base reduction's "5x5 is practically equivalent to 7x7" claim
+    (CLAUDE.md Phase 5 / major-revision remediation), replacing the earlier
+    overlapping-confidence-interval eyeball check.
+
+    Default margin=2.0 (percentage points) matches
+    config.MPPT_CONVERGENCE_THRESHOLD's 2% convention and applies to
+    tracking_efficiency_pct's 0-100 scale -- pass a different metric/margin
+    for any other metric; there's no one margin that makes sense across
+    every metric's units.
+    """
+    scenarios_present = sorted(df[df.metric == metric]["scenario"].unique())
+    rows = [
+        run_tost(df, scenario, metric, algo_a, algo_b, margin)
+        for scenario in scenarios_present
+        for algo_a, algo_b in itertools.combinations(algorithms, 2)
+    ]
+    return pd.DataFrame(rows)
+
+
 def main():
     import argparse
     import os
@@ -511,6 +703,7 @@ def main():
     friedman_df = build_full_friedman_table(df)
     fuzzy_df = fuzzy_sensitivity_table(summary_df)
     fuzzy_stats_df = fuzzy_sensitivity_stats(df)
+    fuzzy_tost_df = fuzzy_sensitivity_tost(df)
 
     os.makedirs(args.output, exist_ok=True)
     summary_df.to_csv(os.path.join(args.output, "summary_table.csv"), index=False)
@@ -528,12 +721,16 @@ def main():
     fuzzy_stats_df.to_csv(
         os.path.join(args.output, "fuzzy_sensitivity_stats.csv"), index=False
     )
+    fuzzy_tost_df.to_csv(
+        os.path.join(args.output, "fuzzy_sensitivity_tost.csv"), index=False
+    )
 
     print(
         f"Wrote {len(summary_df)} summary rows, {len(anova_df)} ANOVA rows, "
         f"{len(ttest_df)} paired-t-test rows, {len(friedman_df)} Friedman rows, "
         f"{len(fuzzy_df)} fuzzy-sensitivity rows, {len(fuzzy_stats_df)} "
-        f"fuzzy-sensitivity-stats rows."
+        f"fuzzy-sensitivity-stats rows, {len(fuzzy_tost_df)} "
+        f"fuzzy-sensitivity-TOST rows."
     )
 
 

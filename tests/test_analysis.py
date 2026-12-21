@@ -513,3 +513,149 @@ def test_fuzzy_sensitivity_stats_covers_only_fuzzy_variants():
     assert involved_algos == set(analysis.FUZZY_VARIANT_ALGORITHMS)
     assert "p_holm" in ttest_rows.columns
     assert "cohens_d" in ttest_rows.columns
+
+
+# --- Wilcoxon signed-rank companion to the paired t-test, and the TOST
+# equivalence test (CLAUDE.md Phase 5 / major-revision remediation) ---
+
+
+def test_run_pairwise_ttests_reports_wilcoxon_alongside_t_test():
+    df = pd.DataFrame(
+        _rows(
+            "p_and_o",
+            "steady_state",
+            "tracking_efficiency_pct",
+            [99.0, 98.5, 99.2, 98.8, 99.1, 99.3],
+        )
+        + _rows(
+            "sliding_mode",
+            "steady_state",
+            "tracking_efficiency_pct",
+            [95.0, 94.5, 95.2, 94.8, 95.1, 95.4],
+        )
+    )
+    results = analysis.run_pairwise_ttests(
+        df,
+        "steady_state",
+        "tracking_efficiency_pct",
+        algorithms=("p_and_o", "sliding_mode"),
+    )
+    result = results[0]
+    assert "wilcoxon_stat" in result
+    assert "wilcoxon_p" in result
+    # p_and_o is consistently higher every single run -> both the parametric
+    # and rank-based tests should detect the same real difference.
+    assert result["wilcoxon_p"] < 0.05
+
+
+def test_wilcoxon_signed_rank_is_nan_when_all_differences_are_zero():
+    a = np.array([1.0, 2.0, 3.0])
+    b = np.array([1.0, 2.0, 3.0])
+    stat, p_value = analysis._wilcoxon_signed_rank(a, b)
+    assert np.isnan(stat)
+    assert np.isnan(p_value)
+
+
+def test_run_tost_concludes_equivalent_within_a_generous_margin():
+    """fuzzy_5x5 tracks ~0.01-0.02 percentage points below fuzzy_logic every
+    run -- well inside a 2-point margin, so TOST should conclude
+    equivalence, unlike a plain paired t-test which (with n=50-scale data)
+    can still reject "no difference" at this tiny a gap."""
+    df = pd.DataFrame(
+        _rows(
+            "fuzzy_logic",
+            "steady_state",
+            "tracking_efficiency_pct",
+            [99.90, 99.88, 99.87, 99.89, 99.86, 99.91],
+        )
+        + _rows(
+            "fuzzy_5x5",
+            "steady_state",
+            "tracking_efficiency_pct",
+            [99.89, 99.87, 99.86, 99.88, 99.85, 99.90],
+        )
+    )
+    result = analysis.run_tost(
+        df, "steady_state", "tracking_efficiency_pct", "fuzzy_logic", "fuzzy_5x5", margin=2.0
+    )
+    assert result["n_pairs"] == 6
+    assert result["equivalent"] is True
+    assert result["p_tost"] < 0.05
+
+
+def test_run_tost_does_not_conclude_equivalent_for_a_large_real_gap():
+    df = pd.DataFrame(
+        _rows(
+            "p_and_o",
+            "steady_state",
+            "tracking_efficiency_pct",
+            [99.0, 98.5, 99.2, 98.8, 99.1, 99.3],
+        )
+        + _rows(
+            "sliding_mode",
+            "steady_state",
+            "tracking_efficiency_pct",
+            [80.0, 79.5, 80.2, 79.8, 80.1, 80.4],
+        )
+    )
+    result = analysis.run_tost(
+        df, "steady_state", "tracking_efficiency_pct", "p_and_o", "sliding_mode", margin=2.0
+    )
+    assert result["equivalent"] is False
+
+
+def test_run_tost_handles_zero_variance_paired_differences():
+    df = pd.DataFrame(
+        _rows("p_and_o", "steady_state", "tracking_efficiency_pct", [99.0, 98.0, 97.0])
+        + _rows(
+            "sliding_mode", "steady_state", "tracking_efficiency_pct", [99.5, 98.5, 97.5]
+        )
+    )
+    result = analysis.run_tost(
+        df, "steady_state", "tracking_efficiency_pct", "p_and_o", "sliding_mode", margin=2.0
+    )
+    assert result["note"] == "paired differences have zero variance (degenerate case)"
+    assert result["equivalent"] is True  # constant 0.5-point gap, well within margin=2.0
+
+
+def test_run_tost_flags_insufficient_data():
+    df = pd.DataFrame(
+        _rows("p_and_o", "steady_state", "tracking_efficiency_pct", [99.0])
+    )
+    result = analysis.run_tost(
+        df, "steady_state", "tracking_efficiency_pct", "p_and_o", "sliding_mode", margin=2.0
+    )
+    assert result["equivalent"] is None
+    assert np.isnan(result["p_tost"])
+
+
+def test_fuzzy_sensitivity_tost_covers_only_fuzzy_variant_pairs():
+    df = pd.DataFrame(
+        _rows(
+            "fuzzy_logic",
+            "steady_state",
+            "tracking_efficiency_pct",
+            [99.90, 99.88, 99.87, 99.89, 99.86, 99.91],
+        )
+        + _rows(
+            "fuzzy_5x5",
+            "steady_state",
+            "tracking_efficiency_pct",
+            [99.89, 99.87, 99.86, 99.88, 99.85, 99.90],
+        )
+        + _rows(
+            "fuzzy_3x3",
+            "steady_state",
+            "tracking_efficiency_pct",
+            [99.01, 99.00, 98.99, 99.02, 98.98, 99.03],
+        )
+        + _rows(
+            "p_and_o", "steady_state", "tracking_efficiency_pct", [99.5, 99.4, 99.45, 99.47, 99.5, 99.52]
+        )
+    )
+    result = analysis.fuzzy_sensitivity_tost(df)
+    involved = set(result["algorithm_a"]) | set(result["algorithm_b"])
+    assert involved == set(analysis.FUZZY_VARIANT_ALGORITHMS)
+    assert "p_and_o" not in involved
+    assert len(result) == 3  # 3 pairs among 3 fuzzy variants, 1 scenario
+    assert set(result["margin"]) == {2.0}

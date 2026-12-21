@@ -16,8 +16,9 @@ converged on two recurring, increasingly saturated
 patterns: (i) re-comparing perturb-and-observe (P\&O), incremental
 conductance (IncCond), and fuzzy logic control against one another, and
 (ii) proposing yet another bio-inspired metaheuristic optimizer (grey wolf,
-particle swarm, whale, dung beetle, and so on), a pattern reviewers have
-grown visibly fatigued by. Neither pattern, on its own, demonstrates
+particle swarm, whale, dung beetle, and so on), a crowded pattern that keeps
+reproducing itself faster than it accumulates genuine design-space coverage.
+Neither pattern, on its own, demonstrates
 genuine coverage of the MPPT design space, and few published comparisons
 release open, reproducible code that a reviewer or reader can independently
 re-run.
@@ -25,7 +26,9 @@ re-run.
 This paper takes a different approach on both axes. First, rather than
 adding a fifth variation on perturbative search or a new metaheuristic, we
 compare five algorithms chosen specifically to span four \emph{qualitatively
-distinct} MPPT design paradigms:
+distinct} MPPT design paradigms, plus a sixth, classical periodic
+voltage-scan baseline that gives the comparison a genuine global-search
+reference point:
 \begin{itemize}
   \item \textbf{Perturbative} -- P\&O with adaptive step size, and
     IncCond, representing the classical baseline and its refinement;
@@ -33,13 +36,20 @@ distinct} MPPT design paradigms:
     physically-justified 49-rule ($7\times7$) base and centroid
     defuzzification;
   \item \textbf{Learning-based (model-free)} -- tabular Q-learning, trained
-    on a subset of irradiance conditions and evaluated separately on
-    held-out conditions to directly test generalization rather than
-    memorization;
+    on a subset of irradiance conditions and shading patterns and evaluated
+    separately on held-out conditions to directly test generalization
+    rather than memorization;
   \item \textbf{Model-based nonlinear control} -- sliding mode control
     (SMC) with a sliding surface on $dP/dV=0$, an exponential reaching law,
     boundary-layer chattering mitigation, and an explicit Lyapunov
-    stability argument.
+    stability argument for the reaching law itself;
+  \item \textbf{Global-search baseline} -- a periodic voltage-scan
+    tracker~\cite{patel2008maximum} that performs a full duty-cycle sweep
+    at a fixed interval between bouts of local tracking, included
+    specifically so that any "every local-search method fails under
+    partial shading" finding can be checked against a method actually
+    designed to search globally, rather than assumed from the local
+    methods' failure alone.
 \end{itemize}
 
 Second, every result in this paper is produced by a fully open-source,
@@ -55,38 +65,67 @@ local maxima, directly probing each algorithm's global-search capability
 rather than only its local convergence speed.
 
 \subsection{Contributions}
-This paper makes the following contributions:
+Spanning four design paradigms is, by itself, an organizing device, not a
+sufficient novelty claim: the paradigms individually predate this paper,
+and a narrative survey already covers comparable ground
+\cite{esram2007comparison}. This paper's substantive contributions are:
 \begin{enumerate}
-  \item A cross-paradigm comparison of five MPPT algorithms spanning
-    perturbative, rule-based, learning-based, and model-based control,
-    rather than variations on a single paradigm;
-  \item An open-source, pure-Python, CI-tested simulation framework
-    (two-diode PV model with bypass diodes, boost converter with
-    state-space small-signal model, unified algorithm interface, Monte
-    Carlo scenario runner) released for full reproducibility;
+  \item A \emph{reachable-set-correct} definition of the theoretical
+    maximum power point for both single-module and multi-module partial-
+    shading configurations -- the maximum over the boost converter's
+    actual reachable duty-cycle range rather than the PV source's
+    unconstrained open-loop maximum (Section~\ref{sec:reachable-set}) --
+    which is necessary before any tracking-efficiency or
+    convergence-rate claim in this design space can be trusted, and which
+    this paper shows materially changes prior-style conclusions about
+    partial-shading convergence once applied;
+  \item A classical periodic voltage-scan baseline
+    (Section~\ref{sec:periodic-scan}) included specifically to test,
+    rather than assume, whether local-search MPPT's convergence shortfall
+    under partial shading reflects a genuinely unreachable or
+    difficult-to-find optimum versus a real limitation of local search:
+    the baseline reaches the true reachable global maximum in every
+    Monte Carlo run across all four partial-shading patterns tested,
+    confirming the latter and quantifying the scan-versus-track tracking-
+    efficiency cost that comes with it;
+  \item A cross-paradigm comparison of six MPPT algorithms (perturbative,
+    rule-based, learning-based, model-based control, and the global-search
+    baseline above), evaluated under one common, open-source, pure-Python
+    simulation framework (two-diode PV model with bypass diodes, boost
+    converter with state-space small-signal model, unified algorithm
+    interface, Monte Carlo scenario runner) released for full
+    reproducibility;
   \item Explicit, separately-reported train-distribution and held-out
-    evaluation for the learning-based algorithm, directly addressing the
+    evaluation for the learning-based algorithm, including a dual-agent
+    design whose string-topology agent is trained on shading patterns
+    distinct from every evaluation pattern, directly addressing the
     generalization-versus-memorization question that pooled reporting
-    would obscure;
-  \item A quantitative finding that all five algorithms -- across all four
-    paradigms, including the model-based SMC controller with its
-    Lyapunov-guaranteed local stability -- fail to reach the true global
-    maximum power point in the majority of the complex partial-shading
-    patterns tested, with the specific failure mode differing by paradigm
+    would obscure and showing that training on \emph{some} instances of a
+    condition category closes most, but not all, of that category's
+    generalization gap (Section~\ref{sec:results});
+  \item A quantitative finding that the five single-mechanism algorithms
+    -- across all four non-global-search paradigms -- converge to a
+    genuinely suboptimal local maximum a substantial fraction of the time
+    on two of the four partial-shading patterns tested, confirmed by a
+    direct duty-cycle landscape sweep to be truly bimodal in the
+    converter's reachable range, not merely difficult to characterize
     (Section~\ref{sec:results});
   \item A fuzzy rule-base sensitivity analysis showing a reduced
-    $5\times5$ rule base statistically matches the full $7\times7$ base's
-    tracking efficiency, a result with direct computational-cost relevance
-    given fuzzy logic's substantially higher per-step cost relative to the
-    other four algorithms.
+    $5\times5$ rule base closely, though not statistically
+    indistinguishably, matches the full $7\times7$ base's tracking
+    efficiency, a result with direct computational-cost relevance given
+    fuzzy logic's substantially higher per-step cost relative to the other
+    algorithms.
 \end{enumerate}
 
 The remainder of this paper is organized as follows.
 Section~\ref{sec:literature-review} positions this work against prior MPPT
 comparison literature, organized by the same four paradigms used above.
 Section~\ref{sec:pv-model} and Section~\ref{sec:converter-model} describe
-the photovoltaic and boost-converter models and their validation.
-Section~\ref{sec:algorithms} details all five algorithm implementations.
+the photovoltaic and boost-converter models and their validation,
+including the reachable-set definition of theoretical maximum power.
+Section~\ref{sec:algorithms} details all six algorithm implementations,
+including the periodic-scan global-search baseline.
 Section~\ref{sec:scenarios} defines the test scenarios, Monte Carlo
 methodology, and metrics. Section~\ref{sec:results} presents statistical
 results and figures. Section~\ref{sec:conclusion} concludes with

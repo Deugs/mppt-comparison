@@ -3,10 +3,16 @@
 Separate from scenarios.py because these drive a multi-module `PVString`
 through `simulate.pv_string_operating_point` instead of a single
 `TwoDiodeModel` through `simulate.pv_operating_point` -- and because the
-reference "theoretical max power" needs `PVString.find_global_mpp`'s dense
-sweep rather than `TwoDiodeModel.find_mpp`'s bounded unimodal search, since
+reference "theoretical max power" needs `simulate.reachable_global_mpp`'s
+dense sweep over duty cycle rather than a bounded unimodal search, since
 bypass-diode partial shading is exactly what creates multiple local maxima
-for that search to get stuck on.
+for that search to get stuck on. `reachable_global_mpp` (not
+`PVString.find_global_mpp`, which searches the unconstrained PV curve) is
+used deliberately: the boost converter can only present R_in =
+R_load*(1-D)^2 for D in [MPPT_DUTY_MIN, MPPT_DUTY_MAX], so the true
+achievable global MPP is the maximum over reachable duty cycles, not over
+the open-loop string curve -- see `reachable_global_mpp`'s docstring and
+CLAUDE.md's "Note on IncCond/SMC duty-cycle-clamp bug".
 
 Both scenarios here are steady-state (the shading pattern is fixed for the
 whole run, matching CLAUDE.md's scenario definitions, which give a shading
@@ -24,7 +30,7 @@ import numpy as np
 from . import config
 from .pv_model import PVModule, PVString
 from .scenarios import RunResult
-from .simulate import pv_string_operating_point
+from .simulate import pv_string_operating_point, reachable_global_mpp
 
 
 @dataclass
@@ -76,8 +82,8 @@ def run_partial_shading_scenario(
         duty = algorithm.step(v, i, duty)
 
     if theoretical_max_power is None:
-        _, theoretical_max_power = pv_string.find_global_mpp(
-            scenario.irradiances, scenario.temperature_c
+        _, _, _, theoretical_max_power = reachable_global_mpp(
+            pv_string, scenario.irradiances, scenario.temperature_c
         )
     theoretical_max_powers = np.full(n_samples, theoretical_max_power)
 
@@ -96,8 +102,8 @@ def run_partial_shading_monte_carlo(
 ) -> List[RunResult]:
     """Same seeding contract as scenarios.run_monte_carlo: run k always uses
     seed `base_seed + k`, so all algorithms see the same initial-duty sequence."""
-    _, theoretical_max_power = pv_string.find_global_mpp(
-        scenario.irradiances, scenario.temperature_c
+    _, _, _, theoretical_max_power = reachable_global_mpp(
+        pv_string, scenario.irradiances, scenario.temperature_c
     )
 
     results = []

@@ -3,9 +3,10 @@
 State: discretized (V, dP/dV). Action: {decrease, hold, increase} duty cycle
 by a fixed step, mirroring P&O's action set for a fair cross-paradigm
 comparison (CLAUDE.md). Training and deployment are separate by design:
-`train_q_learning()` runs the epsilon-greedy training loop and mutates the
-agent's Q-table in place; `QLearning.step()` (the MPPTAlgorithm interface
-method) is greedy-only, matching how a trained policy is actually deployed.
+`train_q_learning()`/`train_q_learning_on_string()` run the epsilon-greedy
+training loop and mutate the agent's Q-table in place; `QLearning.step()`
+(the MPPTAlgorithm interface method) is greedy-only, matching how a trained
+policy is actually deployed.
 
 Reward design note (flag for CLAUDE.md's mandatory Q-learning citation):
 using raw instantaneous power P(k) as the reward, as CLAUDE.md lists as one
@@ -21,6 +22,19 @@ actions directly and immediately, regardless of which state bin they land in.
 Citation (CLAUDE.md, mandatory): Kofinas, P., Doltsinis, S., Dounis, A.I.,
 and Vouros, G.A. (2017). "A reinforcement learning approach for MPPT control
 method of photovoltaic sources." Renewable Energy, 108, 461-473.
+
+Voltage-binning note (CLAUDE.md Phase 5 / major-revision remediation): a peer
+reviewer correctly identified that `QLearning` previously hardcoded
+`voltage_max=config.PANEL_VOC_STC` (37.2 V) regardless of topology, so every
+multi-module partial-shading string (operating at up to ~num_modules*37.2 V)
+had its voltage state clipped into the single-module range's top bin --
+indistinguishable discretization for very different operating points. Fixed
+by requiring callers to pass a topology-correct `voltage_max`
+(`num_modules * config.PANEL_VOC_STC`); see `scenarios.py`'s
+`_build_and_train_string_q_agent` for the multi-module training/deployment
+path, which also trains a separate agent on string-topology shading patterns
+rather than reusing the single-module-trained Q-table (whose state space
+doesn't even mean the same thing once the binning range changes).
 """
 
 import random
@@ -28,7 +42,7 @@ import random
 import numpy as np
 
 from .. import config
-from ..simulate import pv_operating_point
+from ..simulate import pv_operating_point, pv_string_operating_point
 from .base import MPPTAlgorithm
 
 
@@ -84,44 +98,41 @@ class QLearning(MPPTAlgorithm):
         return min(max(new_duty, self.duty_min), self.duty_max)
 
 
-def train_q_learning(
+def _train_loop(
     agent: QLearning,
-    pv_model,
-    irradiances=config.QL_TRAINING_IRRADIANCES,
-    episodes: int = config.QL_TRAINING_EPISODES,
-    steps_per_episode: int = config.QL_STEPS_PER_EPISODE,
-    alpha: float = config.QL_ALPHA,
-    gamma: float = config.QL_GAMMA,
-    epsilon_start: float = config.QL_EPSILON_START,
-    epsilon_min: float = config.QL_EPSILON_MIN,
-    epsilon_decay: float = config.QL_EPSILON_DECAY,
-    initial_duty: float = 0.3,
-    temperature_c: float = config.STC_TEMPERATURE_C,
-    seed: int = 0,
+    operating_point_fn,
+    conditions,
+    episodes: int,
+    steps_per_episode: int,
+    alpha: float,
+    gamma: float,
+    epsilon_start: float,
+    epsilon_min: float,
+    epsilon_decay: float,
+    initial_duty: float,
+    seed: int,
 ) -> QLearning:
-    """Train `agent`'s Q-table in place via epsilon-greedy Q-learning.
-
-    Cycles through `irradiances` round-robin across episodes (deterministic
-    and reproducible given `seed`). Reward is the change in power between
-    consecutive operating points -- see the module docstring for why.
+    """Shared epsilon-greedy Q-learning loop, parameterized over how an
+    operating point is computed -- `operating_point_fn(duty, condition) ->
+    (v, i)`. `train_q_learning` passes a single-module solve keyed by
+    irradiance; `train_q_learning_on_string` passes a multi-module string
+    solve keyed by a per-module irradiance tuple. Everything else (state
+    discretization, reward, TD update) is identical either way, so this is
+    the one place that logic lives.
     """
     rng = random.Random(seed)
 
     for episode in range(episodes):
-        irradiance = irradiances[episode % len(irradiances)]
+        condition = conditions[episode % len(conditions)]
         epsilon = max(epsilon_min, epsilon_start * (epsilon_decay**episode))
 
         duty = initial_duty
-        v_prev, i_prev = pv_operating_point(
-            pv_model, duty, irradiance=irradiance, temperature_c=temperature_c
-        )
+        v_prev, i_prev = operating_point_fn(duty, condition)
         p_prev = v_prev * i_prev
         # Bootstrap: one step with no learning update, so the main loop
         # always has a dV/dP history to compute dP/dV from.
         duty = min(max(duty + agent.actions[-1], agent.duty_min), agent.duty_max)
-        v, i = pv_operating_point(
-            pv_model, duty, irradiance=irradiance, temperature_c=temperature_c
-        )
+        v, i = operating_point_fn(duty, condition)
         p = v * i
 
         for _ in range(steps_per_episode):
@@ -138,9 +149,7 @@ def train_q_learning(
             new_duty = min(
                 max(duty + agent.actions[action_index], agent.duty_min), agent.duty_max
             )
-            v_new, i_new = pv_operating_point(
-                pv_model, new_duty, irradiance=irradiance, temperature_c=temperature_c
-            )
+            v_new, i_new = operating_point_fn(new_duty, condition)
             p_new = v_new * i_new
             reward = p_new - p
 
@@ -157,3 +166,108 @@ def train_q_learning(
             v, i, p, duty = v_new, i_new, p_new, new_duty
 
     return agent
+
+
+def train_q_learning(
+    agent: QLearning,
+    pv_model,
+    irradiances=config.QL_TRAINING_IRRADIANCES,
+    episodes: int = config.QL_TRAINING_EPISODES,
+    steps_per_episode: int = config.QL_STEPS_PER_EPISODE,
+    alpha: float = config.QL_ALPHA,
+    gamma: float = config.QL_GAMMA,
+    epsilon_start: float = config.QL_EPSILON_START,
+    epsilon_min: float = config.QL_EPSILON_MIN,
+    epsilon_decay: float = config.QL_EPSILON_DECAY,
+    initial_duty: float = 0.3,
+    temperature_c: float = config.STC_TEMPERATURE_C,
+    seed: int = 0,
+) -> QLearning:
+    """Train `agent`'s Q-table in place via epsilon-greedy Q-learning on a
+    single uniformly-illuminated module.
+
+    Cycles through `irradiances` round-robin across episodes (deterministic
+    and reproducible given `seed`). Reward is the change in power between
+    consecutive operating points -- see the module docstring for why.
+    """
+
+    def operating_point_fn(duty: float, irradiance: float):
+        return pv_operating_point(
+            pv_model, duty, irradiance=irradiance, temperature_c=temperature_c
+        )
+
+    return _train_loop(
+        agent,
+        operating_point_fn,
+        irradiances,
+        episodes,
+        steps_per_episode,
+        alpha,
+        gamma,
+        epsilon_start,
+        epsilon_min,
+        epsilon_decay,
+        initial_duty,
+        seed,
+    )
+
+
+def train_q_learning_on_string(
+    agent: QLearning,
+    pv_string,
+    shading_patterns,
+    episodes: int = config.QL_STRING_TRAINING_EPISODES,
+    steps_per_episode: int = config.QL_STRING_STEPS_PER_EPISODE,
+    alpha: float = config.QL_ALPHA,
+    gamma: float = config.QL_GAMMA,
+    epsilon_start: float = config.QL_EPSILON_START,
+    epsilon_min: float = config.QL_EPSILON_MIN,
+    epsilon_decay: float = config.QL_STRING_EPSILON_DECAY,
+    initial_duty: float = 0.3,
+    temperature_c: float = config.STC_TEMPERATURE_C,
+    seed: int = 0,
+) -> QLearning:
+    """Train `agent`'s Q-table in place against a multi-module `PVString`
+    under a fixed set of partial-shading patterns.
+
+    `agent` must have been constructed with a topology-correct `voltage_max`
+    (`num_modules * config.PANEL_VOC_STC`), since a string's operating
+    voltage is nothing like a single module's -- see the module docstring's
+    "Voltage-binning note". `shading_patterns` should be training-only
+    patterns, deliberately distinct from CLAUDE.md's scenario 6/7 evaluation
+    patterns (`scenarios_partial_shading.py`'s `scenario_partial_shading_*`
+    functions) -- training and evaluating on the exact same shading pattern
+    would be leakage, the same train/held-out discipline
+    `config.QL_TRAINING_IRRADIANCES` already applies to the single-module
+    case (it deliberately excludes 700 W/m^2).
+
+    Cycles through `shading_patterns` round-robin across episodes, each
+    pattern being a fixed per-module irradiance tuple held static for the
+    whole episode (same "static per episode" simplification as
+    `train_q_learning` -- no dynamic shading transitions during training).
+
+    Default episode/step counts are deliberately smaller than
+    `train_q_learning`'s -- see `config.QL_STRING_TRAINING_EPISODES`'s
+    comment for the benchmarked per-call cost that makes the single-module
+    budget impractical here (~an hour per topology).
+    """
+
+    def operating_point_fn(duty: float, irradiances):
+        return pv_string_operating_point(
+            pv_string, duty, irradiances, temperature_c=temperature_c
+        )
+
+    return _train_loop(
+        agent,
+        operating_point_fn,
+        shading_patterns,
+        episodes,
+        steps_per_episode,
+        alpha,
+        gamma,
+        epsilon_start,
+        epsilon_min,
+        epsilon_decay,
+        initial_duty,
+        seed,
+    )

@@ -35,29 +35,40 @@ independent unpaired samples.
 
 \subsection{Q-Learning Train/Held-Out Tagging}
 \label{sec:ql-tagging}
-Because Q-learning (Section~\ref{sec:q-learning-algorithm}) is trained only
-on a single flat-irradiance module at three irradiance levels and STC
-temperature, every scenario is tagged \emph{train} or \emph{held-out}
-relative to that regime: a scenario counts as \emph{train} only if every
-condition it exercises -- irradiance level, temperature, absence of sensor
-noise, and single-module topology -- matches what training actually used.
-By this criterion, only \emph{steady-state} and \emph{step-change
-irradiance} (both endpoints individually within the training irradiance
-set) qualify as train-distribution; the other nine scenarios are
-held-out, including all four partial-shading configurations, since
-Q-learning was never trained on a multi-module string at all regardless of
-whether the per-module irradiance values happen to lie within the training
-set. This is a deliberately coarse, condition-level classification: e.g.
-\emph{step-change irradiance} is tagged \emph{train} even though the
-mid-run irradiance \emph{step itself} was never trained on, since training
-only ever sees static irradiance within an episode. Results for
-Q-learning are reported separately by this tag throughout
-Section~\ref{sec:results} and never pooled, directly addressing whether
-its policy generalizes or merely memorized training conditions.
+Q-learning (Section~\ref{sec:q-learning-algorithm}) is trained with two
+separate agents, kept strictly apart: a single-module agent trained on a
+flat-irradiance module at three irradiance levels and STC temperature, and
+a string-topology agent (one per module count, voltage-binned to that
+string's actual $V_{oc}$ -- Section~\ref{sec:q-learning-algorithm}) trained
+on shading patterns deliberately distinct from the patterns used for
+evaluation (Section~\ref{sec:scenarios}), so no partial-shading
+evaluation scenario reuses a pattern the corresponding agent was trained
+on. Every scenario is tagged \emph{train} or \emph{held-out} relative to
+whichever agent evaluates it: a single-module scenario counts as
+\emph{train} only if every condition it exercises -- irradiance level,
+temperature, and absence of sensor noise -- matches what the single-module
+agent's training actually used; every partial-shading scenario is tagged
+\emph{held-out} unconditionally, since even though its agent is
+string-topology-trained, training and evaluation shading patterns are
+disjoint by construction. By the single-module criterion, only
+\emph{steady-state} and \emph{step-change irradiance} (both endpoints
+individually within the training irradiance set) qualify as
+train-distribution; the other nine scenarios are held-out. This is a
+deliberately coarse, condition-level classification: e.g.\ \emph{step-change
+irradiance} is tagged \emph{train} even though the mid-run irradiance
+\emph{step itself} was never trained on, since training only ever sees
+static irradiance within an episode. Results for Q-learning are reported
+separately by this tag throughout Section~\ref{sec:results} and never
+pooled, directly addressing whether its policy generalizes or merely
+memorized training conditions.
 
 \subsection{Metrics}
 For every run, we compute: \emph{tracking efficiency}
-$\eta=\int P_{actual}\,dt \,/\, \int P_{theoretical\,max}\,dt \times 100\%$;
+$\eta=\int P_{actual}\,dt \,/\, \int P_{theoretical\,max}\,dt \times 100\%$,
+where $P_{theoretical\,max}$ is the reachable-set maximum defined in
+Section~\ref{sec:reachable-set} -- the maximum over duty-cycle space for
+the same converter and load every algorithm is evaluated against, not the
+PV source's own unconstrained maximum;
 \emph{convergence time}, the first time tracked power comes within 2\% of
 the theoretical maximum (undefined, i.e.\ missing, if a run never
 converges within that tolerance); \emph{settling time}, the first time

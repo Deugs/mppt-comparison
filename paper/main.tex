@@ -33,29 +33,33 @@ Control Paradigms Under Partial Shading}
 Maximum power point tracking (MPPT) comparison studies are a saturated
 literature: most either compare perturb-and-observe (P\&O), incremental
 conductance (IncCond), and fuzzy logic variants, or propose yet another
-bio-inspired metaheuristic optimizer. This paper instead compares five MPPT
-algorithms spanning four genuinely distinct design paradigms --
-perturbative (P\&O, IncCond), rule-based (fuzzy logic), learning-based
-(tabular Q-learning), and model-based nonlinear control (sliding mode
-control, SMC, with a Lyapunov stability guarantee) -- under a common,
-open-source, pure-Python simulation framework. The framework uses a
-two-diode photovoltaic model with bypass-diode-induced partial shading,
-validated against a commercial Canadian Solar CS6P-250P datasheet, driving
-a boost converter under 11 test conditions (7 single-module scenarios plus
-4 partial-shading configurations), each evaluated over 50 Monte Carlo
-runs with identical random seeds across algorithms. Results show that
-sliding mode control achieves the highest steady-state tracking efficiency
-(99.90\%) and lowest oscillation, but all five algorithms -- including
-Q-learning -- fail to converge within 2\% of the true global maximum power
-point in the majority of complex partial-shading patterns tested, with
-perturbative and model-based algorithms converging instead to a shared
-local maximum and Q-learning (never trained on multi-module shading)
-failing in a qualitatively different, worse way. A reduced 5$\times$5 fuzzy
-rule base is shown to statistically match the full 7$\times$7 base's
-tracking efficiency, a rule-reduction result with direct computational
-relevance given fuzzy logic's measured $\sim$101$\times$ per-step
-computational cost relative to P\&O. All code, data, and figures are
-released under an open-source license for full reproducibility.
+bio-inspired metaheuristic optimizer. This paper instead compares six MPPT
+algorithms spanning perturbative, rule-based, learning-based, and
+model-based control, plus a classical periodic voltage-scan global-search
+baseline, under a common, open-source, pure-Python simulation framework
+with a two-diode photovoltaic model, bypass-diode-induced partial shading,
+and a boost converter, evaluated over 50 Monte Carlo runs across 11 test
+conditions. A key methodological contribution is defining the theoretical
+maximum power point over the converter's actual \emph{reachable}
+duty-cycle range rather than the PV source's unconstrained curve, since the
+two disagree whenever the nominal maximum requires an input resistance the
+converter cannot present at any valid duty cycle. Under this corrected
+reference, sliding mode control achieves the highest steady-state tracking
+efficiency (99.90\%), and the five single-mechanism algorithms converge to
+a suboptimal local maximum on a substantial fraction of runs on two of
+four partial-shading patterns -- confirmed by a duty-cycle landscape sweep
+to be truly bimodal -- while the added global-search baseline reaches the
+true reachable global maximum in every run across all four patterns, at a
+recurring tracking-efficiency cost from its periodic re-scans. A
+dual-agent Q-learning design, trained in part on shading patterns distinct
+from every evaluation pattern, closes most of its partial-shading
+generalization gap relative to a single-module-only design, but
+single-dimension held-out conditions (sensor noise, a temperature step)
+remain its most severe failure modes. A reduced 5$\times$5 fuzzy rule base
+closely matches the full 7$\times$7 base's tracking efficiency, relevant
+given fuzzy logic's $\sim$244$\times$ per-step cost relative to P\&O. All
+code, data, and figures are released under an open-source license for full
+reproducibility.
 \end{abstract}
 
 \begin{IEEEkeywords}

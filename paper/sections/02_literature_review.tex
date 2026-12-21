@@ -69,10 +69,12 @@ outside its training distribution or merely memorizes them;
 shading, a harder and more directly relevant generalization test than
 flat-irradiance held-out evaluation alone, and is a natural point of
 comparison for this paper's own partial-shading generalization finding
-(Section~\ref{sec:results}), where the Q-learning agent -- trained only on
-flat, single-module irradiance -- fails on multi-module shading in a
-qualitatively different way than the perturbative and model-based
-algorithms.
+(Section~\ref{sec:results}): even though this paper's string-topology
+Q-learning agent \emph{is} trained on multi-module shading (unlike a
+flat-irradiance-only agent), its training patterns are deliberately
+distinct from every evaluation pattern (Section~\ref{sec:ql-tagging}), so
+partial-shading evaluation still tests held-out generalization rather than
+interpolation within trained patterns.
 
 \subsection{Model-Based Nonlinear Control}
 Sliding mode control (SMC) applies variable-structure control theory
@@ -98,6 +100,23 @@ piece-by-piece: $s=dP/dV$ as the common surface choice
 \cite{ahmad2020application}, the exponential reaching law from
 \cite{gao1993variable}, and the boundary-layer chattering mitigation from
 \cite{slotine1991applied}.
+
+\subsection{Global-Search MPPT Under Partial Shading}
+None of the four local-search paradigms above follows anything but local
+gradient information ($dP/dV$ or an equivalent), so each can only locate
+\emph{a} root of $dP/dV=0$, not necessarily the global one, once partial
+shading creates more than one. \cite{patel2008maximum} is the classical
+reference point for global search under partial shading: periodically
+scanning the full P-V (equivalently, duty-cycle) range to locate the true
+global peak directly, independent of local gradient information, at the
+cost of time spent scanning rather than tracking. This paper includes a
+periodic full-range duty-cycle scan (Section~\ref{sec:periodic-scan})
+following that classical precedent, not as a proposed contribution but as
+a genuine global-search point of comparison for the four local-search
+paradigms -- addressing, rather than assuming, whether "every local-search
+algorithm converges to the same local maximum under shading"
+(Section~\ref{sec:results}) reflects a real shared limitation or merely
+the absence of any global-search method in the comparison.
 
 \subsection{PV Modeling and Boost Converter Design}
 The boost converter sizing and small-signal analysis in this paper follow

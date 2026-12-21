@@ -28,6 +28,22 @@ import pandas as pd
 
 from . import analysis
 
+# CLAUDE.md Phase 5 / major-revision remediation: a peer reviewer found
+# Figs. 1, 2, and 5 too small to read at single-column print size. Bump the
+# base font sizes well above matplotlib's defaults (10pt) across every
+# figure this module produces, rather than patching individual plots.
+plt.rcParams.update(
+    {
+        "font.size": 14,
+        "axes.titlesize": 16,
+        "axes.labelsize": 15,
+        "xtick.labelsize": 13,
+        "ytick.labelsize": 13,
+        "legend.fontsize": 13,
+        "figure.titlesize": 17,
+    }
+)
+
 # Okabe & Ito (2008) colorblind-safe qualitative palette.
 _OKABE_ITO = {
     "black": "#000000",
@@ -46,6 +62,7 @@ ALGORITHM_COLORS = {
     "fuzzy_logic": _OKABE_ITO["bluish_green"],
     "q_learning": _OKABE_ITO["vermillion"],
     "sliding_mode": _OKABE_ITO["reddish_purple"],
+    "periodic_scan": _OKABE_ITO["yellow"],
     "fuzzy_5x5": _OKABE_ITO["sky_blue"],
     "fuzzy_3x3": _OKABE_ITO["black"],
 }
@@ -213,7 +230,7 @@ def plot_convergence_heatmap(
     ).reindex(index=algorithms, columns=scenarios)
 
     fig, ax = plt.subplots(
-        figsize=(max(6, 1.1 * len(scenarios)), max(3, 0.6 * len(algorithms) + 1))
+        figsize=(max(8, 1.3 * len(scenarios)), max(4, 0.8 * len(algorithms) + 1.5))
     )
     # viridis, not a red-green diverging map like RdYlGn -- this heatmap's
     # natural default -- because red-green is exactly the confusion axis for
@@ -241,7 +258,7 @@ def plot_convergence_heatmap(
                     ha="center",
                     va="center",
                     color=text_color,
-                    fontsize=8,
+                    fontsize=11,
                 )
     cbar = fig.colorbar(im, ax=ax)
     cbar.set_label(METRIC_LABELS.get(metric, metric))
@@ -423,6 +440,7 @@ def main():
     if not args.skip_trajectories:
         from . import config, scenarios, scenarios_partial_shading
         from .pv_model import TwoDiodeModel, extract_two_diode_parameters
+        from .simulate import reachable_global_mpp, reachable_mpp
 
         panel_params = extract_two_diode_parameters(
             voc=config.PANEL_VOC_STC,
@@ -440,8 +458,11 @@ def main():
             )
             for name, algo in algorithms.items()
         }
-        _, steady_mpp = pv_model.find_mpp(
-            config.STC_IRRADIANCE, config.STC_TEMPERATURE_C
+        # Reachable-set MPP (not the unconstrained pv_model.find_mpp), so the
+        # plotted reference line matches what tracking_efficiency/
+        # convergence_time actually compare tracked power against.
+        _, _, _, steady_mpp = reachable_mpp(
+            pv_model, config.STC_IRRADIANCE, config.STC_TEMPERATURE_C
         )
         paths.append(
             plot_tracking_trajectory(
@@ -454,17 +475,36 @@ def main():
         )
 
         shading_scenario = scenarios_partial_shading.scenario_partial_shading_simple()
+        num_shading_modules = len(shading_scenario.irradiances)
         pv_string = scenarios_partial_shading.build_pv_string(
-            panel_params, num_modules=len(shading_scenario.irradiances)
+            panel_params, num_modules=num_shading_modules
+        )
+        # The single-module-trained q_learning agent has the wrong voltage
+        # binning for a multi-module string and was never trained on any
+        # shading pattern -- swap in the topology-correct, string-trained
+        # agent for this figure too (same fix as run_full_sweep's).
+        shading_algorithms = dict(algorithms)
+        shading_algorithms["q_learning"] = scenarios._build_and_train_string_q_agent(
+            panel_params, num_shading_modules
+        )
+        # periodic_scan's default instance assumes config.MPPT_SAMPLE_PERIOD_S
+        # (1 ms); partial-shading scenarios sample at
+        # config.PARTIAL_SHADING_SAMPLE_PERIOD_S (10 ms) instead, so reusing
+        # it here would silently never complete a scan within the scenario
+        # duration (same bug as run_full_sweep's periodic_scan fix).
+        from .algorithms.periodic_scan import PeriodicScan
+
+        shading_algorithms["periodic_scan"] = PeriodicScan(
+            sample_period_s=config.PARTIAL_SHADING_SAMPLE_PERIOD_S
         )
         shading_results = {
             name: scenarios_partial_shading.run_partial_shading_scenario(
                 shading_scenario, algo, pv_string
             )
-            for name, algo in algorithms.items()
+            for name, algo in shading_algorithms.items()
         }
-        _, shading_mpp = pv_string.find_global_mpp(
-            shading_scenario.irradiances, shading_scenario.temperature_c
+        _, _, _, shading_mpp = reachable_global_mpp(
+            pv_string, shading_scenario.irradiances, shading_scenario.temperature_c
         )
         paths.append(
             plot_tracking_trajectory(

@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 from . import config, metrics
-from .simulate import pv_operating_point
+from .simulate import pv_operating_point, reachable_mpp
 
 
 @dataclass
@@ -83,14 +83,24 @@ def piecewise_linear(points: List[tuple]):
 def reference_mpp_curve(
     pv_model, times: np.ndarray, irradiance_fn, temperature_fn
 ) -> np.ndarray:
-    """True MPP power at each time sample.
+    """Reachable MPP power at each time sample.
+
+    Uses `simulate.reachable_mpp`, not `TwoDiodeModel.find_mpp` -- the latter
+    searches the unconstrained PV curve, but the boost converter can only
+    present R_in = R_load*(1-D)^2 for D in [MPPT_DUTY_MIN, MPPT_DUTY_MAX], so
+    at low irradiance the unconstrained MPP can be a voltage/current point no
+    valid duty cycle actually reaches (see `reachable_mpp`'s docstring and
+    CLAUDE.md's "Note on IncCond/SMC duty-cycle-clamp bug"). Every efficiency/
+    convergence metric compares tracked power against this reference, so it
+    must be the maximum over what the plant can actually reach, not the
+    maximum over the open-loop PV curve.
 
     Caches by (irradiance, temperature) pair -- most scenarios are piecewise
     constant, so this collapses thousands of samples into a handful of
-    find_mpp() calls. Independent of any algorithm's run, so callers driving
-    many algorithms/Monte Carlo runs through the same scenario should compute
-    this once and pass it into run_scenario() rather than letting each call
-    recompute it.
+    reachable_mpp() calls. Independent of any algorithm's run, so callers
+    driving many algorithms/Monte Carlo runs through the same scenario should
+    compute this once and pass it into run_scenario() rather than letting
+    each call recompute it.
     """
     cache = {}
     powers = np.empty(len(times))
@@ -99,7 +109,7 @@ def reference_mpp_curve(
         temperature_c = temperature_fn(t)
         key = (round(irradiance, 6), round(temperature_c, 6))
         if key not in cache:
-            _, p_mpp = pv_model.find_mpp(irradiance, temperature_c)
+            _, _, _, p_mpp = reachable_mpp(pv_model, irradiance, temperature_c)
             cache[key] = p_mpp
         powers[idx] = cache[key]
     return powers
@@ -449,14 +459,21 @@ def computational_burden_rows(
 
 
 def build_default_algorithms(pv_model_for_training) -> dict:
-    """The 5 algorithms with default gains, keyed by name.
+    """The 6 algorithms with default gains, keyed by name.
 
     Trains a fresh Q-learning agent against `pv_model_for_training` (its
     Q-table is then fixed for the rest of the sweep -- step() is greedy-only).
+
+    `periodic_scan` (CLAUDE.md Phase 5 / major-revision remediation) is the
+    classical global-search baseline added in response to the peer-review
+    finding that no global-search method meant "every local-search paradigm
+    stalls on the same local maximum under partial shading" was close to a
+    tautology -- see algorithms/periodic_scan.py.
     """
     from .algorithms.fuzzy_logic import FuzzyLogicController
     from .algorithms.inc_cond import IncrementalConductance
     from .algorithms.p_and_o import PerturbObserve
+    from .algorithms.periodic_scan import PeriodicScan
     from .algorithms.q_learning import QLearning, train_q_learning
     from .algorithms.sliding_mode import SlidingModeControl
 
@@ -469,7 +486,43 @@ def build_default_algorithms(pv_model_for_training) -> dict:
         "fuzzy_logic": FuzzyLogicController(),
         "q_learning": q_agent,
         "sliding_mode": SlidingModeControl(),
+        "periodic_scan": PeriodicScan(),
     }
+
+
+def _build_and_train_string_q_agent(panel_params, num_modules: int):
+    """Build and train a QLearning agent scaled and trained for a
+    `num_modules`-module PVString topology.
+
+    CLAUDE.md Phase 5 / major-revision remediation: a peer reviewer correctly
+    identified that reusing the single-module-trained Q-learning agent
+    (voltage_max=PANEL_VOC_STC=37.2 V) against multi-module partial-shading
+    strings clipped every string voltage above 37.2 V into the top bin --
+    and that the agent had never been trained on any shading pattern at all.
+    This builds a fresh agent with a topology-correct `voltage_max`
+    (num_modules * PANEL_VOC_STC) and trains it on
+    `config.QL_STRING_TRAINING_PATTERNS_{2,3}MODULE` -- training patterns
+    deliberately distinct from CLAUDE.md's scenario 6/7 evaluation patterns,
+    so every partial-shading scenario result stays genuinely held-out (see
+    algorithms/q_learning.py's train_q_learning_on_string docstring).
+    """
+    from .algorithms.q_learning import QLearning, train_q_learning_on_string
+    from .scenarios_partial_shading import build_pv_string
+
+    if num_modules == 2:
+        patterns = config.QL_STRING_TRAINING_PATTERNS_2MODULE
+    elif num_modules == 3:
+        patterns = config.QL_STRING_TRAINING_PATTERNS_3MODULE
+    else:
+        raise ValueError(
+            "No Q-learning string training patterns configured for "
+            f"num_modules={num_modules}; add one to config.py."
+        )
+
+    pv_string = build_pv_string(panel_params, num_modules=num_modules)
+    agent = QLearning(voltage_max=num_modules * config.PANEL_VOC_STC)
+    train_q_learning_on_string(agent, pv_string, patterns)
+    return agent
 
 
 def build_fuzzy_rule_base_variants() -> dict:
@@ -515,6 +568,8 @@ def run_full_sweep(
                                             run_partial_shading_monte_carlo)
 
     rows = []
+    ql_string_agents = {}  # num_modules -> trained QLearning agent, cached across scenarios/algorithms
+    periodic_scan_partial_shading_agent = None  # built lazily, see below
     for algorithm_name, algorithm in algorithms.items():
         for scenario_name, factory in SINGLE_MODULE_SCENARIOS.items():
             log(f"{algorithm_name} x {scenario_name} ({num_runs} runs)")
@@ -532,11 +587,56 @@ def run_full_sweep(
         for scenario_name, factory in PARTIAL_SHADING_SCENARIOS.items():
             log(f"{algorithm_name} x {scenario_name} ({num_runs} runs)")
             scenario = factory()
-            pv_string = build_pv_string(
-                panel_params, num_modules=len(scenario.irradiances)
-            )
+            num_modules = len(scenario.irradiances)
+            pv_string = build_pv_string(panel_params, num_modules=num_modules)
+
+            if algorithm_name == "q_learning":
+                # Never reuse the single-module-trained agent here -- wrong
+                # voltage binning and never trained on any shading pattern.
+                # See _build_and_train_string_q_agent's docstring.
+                if num_modules not in ql_string_agents:
+                    log(
+                        f"Training Q-learning agent for {num_modules}-module "
+                        "string topology..."
+                    )
+                    ql_string_agents[num_modules] = _build_and_train_string_q_agent(
+                        panel_params, num_modules
+                    )
+                effective_algorithm = ql_string_agents[num_modules]
+            elif algorithm_name == "periodic_scan":
+                # build_default_algorithms() constructs PeriodicScan() with
+                # its default sample_period_s=config.MPPT_SAMPLE_PERIOD_S
+                # (1 ms), matching the single-module scenario runner above.
+                # Partial-shading scenarios sample at
+                # config.PARTIAL_SHADING_SAMPLE_PERIOD_S (10 ms) instead
+                # (scenarios_partial_shading.py) -- reusing the same
+                # instance here silently mis-converts scan_interval_s into
+                # a step count 10x too large, so a 2 s scenario (200 actual
+                # step() calls) never completes even one 0.5 s scan period
+                # (which needs 500 calls at the assumed 1 ms rate), and the
+                # "global-search" baseline silently degrades to its P&O
+                # local tracker alone for every partial-shading scenario --
+                # found via a direct convergence-rate comparison against
+                # P&O/fuzzy/SMC's identical numbers on this data in the
+                # Phase 5 remediation session. Build a separate instance,
+                # topology-independent (only the sample period differs),
+                # with the correct period instead.
+                if periodic_scan_partial_shading_agent is None:
+                    from .algorithms.periodic_scan import PeriodicScan
+
+                    periodic_scan_partial_shading_agent = PeriodicScan(
+                        sample_period_s=config.PARTIAL_SHADING_SAMPLE_PERIOD_S
+                    )
+                effective_algorithm = periodic_scan_partial_shading_agent
+            else:
+                effective_algorithm = algorithm
+
             results = run_partial_shading_monte_carlo(
-                scenario, algorithm, pv_string, num_runs=num_runs, base_seed=base_seed
+                scenario,
+                effective_algorithm,
+                pv_string,
+                num_runs=num_runs,
+                base_seed=base_seed,
             )
             rows.extend(
                 results_to_rows(

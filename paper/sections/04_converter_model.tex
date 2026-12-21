@@ -66,3 +66,34 @@ rapid-double-step scenarios, or the low-irradiance modules in the
 partial-shading scenarios) -- a possibility we return to in
 Section~\ref{sec:conclusion}'s discussion of limitations, not something
 addressable by changing the MPPT algorithm itself.
+
+\subsection{Reachable Operating Set and Theoretical Maximum}
+\label{sec:reachable-set}
+Every tracking-efficiency and convergence metric in Section~\ref{sec:results}
+is normalized against a theoretical maximum power, and that definition must
+be stated precisely: it is the maximum \emph{over the plant this paper
+actually simulates} (the averaged CCM boost converter above, feeding a fixed
+resistive load, with duty cycle clamped to $D\in[0.05,0.90]$), not the
+unconstrained maximum of the PV module or string's own power-voltage curve.
+The two are not interchangeable. The converter can only present an
+effective input resistance $R_{in}(D) = R_{load}(1-D)^2 \le R_{load}$ to
+the PV source, so the maximum achievable power is
+$\max_{D\in[0.05,0.90]} P\bigl(V(D), I(D)\bigr)$, a search over \emph{duty
+cycle}, not over voltage -- a PV operating point whose impedance match
+would require $R_{in} > R_{load}$ is physically unreachable by this
+converter at any valid duty cycle, regardless of what the MPPT algorithm
+commands. At standard test conditions this distinction is immaterial: the
+reachable and unconstrained maxima coincide to within numerical tolerance,
+because the true MPP's required $R_{in}$ falls within the converter's
+reachable range. At reduced irradiance it is not: at $200\,$W/m$^2$, the
+unconstrained PV-curve maximum of $46.71\,$W is itself unreachable by this
+converter (it would require $R_{in}=18.6\,\Omega > R_{load}=9.22\,\Omega$),
+and the true reachable maximum is $24.63\,$W -- a $47.3\%$ overstatement if
+the unconstrained value were used as the efficiency denominator instead.
+Every reference-maximum computation in this paper (single-module and
+multi-module alike) therefore searches duty-cycle space directly against
+the same converter and load model each algorithm is actually evaluated
+against, rather than the PV source's own unconstrained curve, so that a
+reported tracking efficiency near 100\% means the algorithm reached what
+this specific plant can actually deliver, not an idealized target the
+plant itself cannot reach.

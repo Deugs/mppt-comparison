@@ -143,6 +143,54 @@ QL_STEPS_PER_EPISODE = 40
 # Risks section calls for needs Phase 3's multi-panel scenario definitions.
 QL_TRAINING_IRRADIANCES = (600.0, 800.0, 1000.0)  # W/m^2
 
+# Multi-module string training patterns (CLAUDE.md Phase 5 / major-revision
+# remediation -- a peer reviewer correctly pointed out that a Q-learning
+# agent never trained on any shading pattern can't meaningfully generalize
+# to one, and that voltage binning scaled for a single module (37.2 V) was
+# silently clipping multi-module string voltages into the top bin). Each
+# agent's voltage_max must be scaled to its string's Voc
+# (num_modules * PANEL_VOC_STC) -- see algorithms/q_learning.py's
+# train_q_learning_on_string and scenarios.py's
+# _build_and_train_string_q_agent.
+#
+# Deliberately distinct from CLAUDE.md's scenario 6/7 evaluation patterns
+# (scenarios_partial_shading.py's scenario_partial_shading_simple/
+# _complex_pattern_a/_b/_c) -- training on the exact evaluation pattern would
+# be leakage, the same train/held-out discipline QL_TRAINING_IRRADIANCES
+# already applies to the single-module case. These patterns intentionally
+# span a similar irradiance range (full sun down to ~30% of full sun, mild
+# to moderately severe shading) without reusing any evaluation pattern's
+# exact irradiance combination.
+QL_STRING_TRAINING_PATTERNS_2MODULE = (
+    (1000.0, 1000.0),
+    (1000.0, 600.0),
+    (800.0, 500.0),
+    (1000.0, 300.0),
+)
+QL_STRING_TRAINING_PATTERNS_3MODULE = (
+    (1000.0, 1000.0, 1000.0),
+    (1000.0, 900.0, 650.0),
+    (900.0, 700.0, 450.0),
+    (1000.0, 750.0, 350.0),
+)
+
+# Smaller training budget than the single-module QL_TRAINING_EPISODES/
+# QL_STEPS_PER_EPISODE -- benchmarked directly (see the Phase 5 remediation
+# session): pv_string_operating_point costs ~50-80 ms/call for a 2-module
+# string (vs. ~0.8 ms/call for the single-module solve), ~60-95x slower, so
+# the single-module budget (2000 episodes x 40 steps = 80,000 calls) would
+# take on the order of an hour *per topology* to train. 150 episodes x 12
+# steps = ~2,100 calls (roughly 2-3 minutes per topology at the benchmarked
+# per-call cost) is a deliberate, documented compute-budget tradeoff, not a
+# claim that it reaches the same policy quality as the single-module agent.
+QL_STRING_TRAINING_EPISODES = 150
+QL_STRING_STEPS_PER_EPISODE = 12
+# Decay chosen so epsilon reaches QL_EPSILON_MIN by the last training
+# episode given the smaller episode budget above: epsilon_decay =
+# (QL_EPSILON_MIN / QL_EPSILON_START) ** (1 / QL_STRING_TRAINING_EPISODES)
+# = (0.05 / 1.0) ** (1 / 150) ~= 0.980.
+QL_STRING_EPSILON_DECAY = 0.980
+
 # --- Sliding Mode Control ---
 # Sliding surface s = dP/dV; exponential reaching law ds/dt = -k*sign(s) - q*s
 # (Gao & Hung 1993), with sign(s) replaced by a boundary-layer saturation for
@@ -163,6 +211,23 @@ SMC_K = 0.03  # switching-term gain (constant-rate component)
 SMC_Q = 0.01  # proportional-term gain (exponential component)
 SMC_BOUNDARY = 0.1  # boundary-layer half-width, normalized units
 SMC_BOOTSTRAP = 0.01  # initial duty-cycle nudge on the first step (no dV history yet)
+
+# --- Periodic voltage-scan (global-search baseline) ---
+# CLAUDE.md Phase 5 / major-revision remediation: a peer reviewer correctly
+# pointed out that without any global-search method in the comparison,
+# "every local-search paradigm stalls on the same local maximum under
+# partial shading" is close to a tautology -- local methods are *expected*
+# to do that; it says nothing new about the algorithms. This is a classical,
+# well-precedented technique (periodically re-scan the full duty-cycle
+# range, jump to the best point found, then resume local tracking), not a
+# bio-inspired metaheuristic -- RESEARCH_PROGRAM.md reserves metaheuristics
+# (GWO and friends) for Paper 2, and this stays outside that boundary.
+# Citation: Patel & Agarwal (2008), IEEE Trans. Industrial Electronics 55(4),
+# 1689-1698 -- the classical full-range-scan baseline that later global-MPPT
+# techniques are themselves compared against (see algorithms/periodic_scan.py
+# and paper/sections/05_algorithms.tex's Periodic Voltage Scan subsection).
+PERIODIC_SCAN_INTERVAL_S = 0.5  # re-scan the full duty-cycle range every 0.5 s
+PERIODIC_SCAN_POINTS = 21  # duty-cycle samples per scan sweep
 
 # --- Scenario runner ---
 MPPT_SAMPLE_PERIOD_S = (

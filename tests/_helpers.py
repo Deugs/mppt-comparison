@@ -1,7 +1,7 @@
 """Shared helpers for per-algorithm MPP-finding sanity tests (Phase 2)."""
 
 from src import config
-from src.simulate import pv_operating_point
+from src.simulate import pv_operating_point, pv_string_operating_point
 
 
 def run_tracking(
@@ -27,6 +27,26 @@ def true_mpp_power(
 ):
     """Reference MPP power, for comparison against tracked power in sanity tests."""
     _, p_mpp = pv_model.find_mpp(irradiance, temperature_c)
+    return p_mpp
+
+
+def run_string_tracking(
+    algorithm, pv_string, irradiances, iterations=500, initial_duty=0.3, **kwargs
+):
+    """String counterpart to `run_tracking`, for Q-learning string-topology
+    sanity tests (CLAUDE.md Phase 5's voltage-binning/shading-training fix)."""
+    duty_cycle = initial_duty
+    history = []
+    for _ in range(iterations):
+        v, i = pv_string_operating_point(pv_string, duty_cycle, irradiances, **kwargs)
+        history.append((v, i, duty_cycle))
+        duty_cycle = algorithm.step(v, i, duty_cycle)
+    return history
+
+
+def true_string_mpp_power(pv_string, irradiances, temperature_c=config.STC_TEMPERATURE_C):
+    """String counterpart to `true_mpp_power` (unconstrained PV-side global MPP)."""
+    _, p_mpp = pv_string.find_global_mpp(irradiances, temperature_c)
     return p_mpp
 
 
