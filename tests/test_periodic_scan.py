@@ -59,27 +59,33 @@ def test_relocates_global_mpp_under_partial_shading_where_po_gets_stuck(stc_para
     remediation review item: no global-search method meant "every local
     method stalls on the same local maximum" was close to a tautology).
 
-    Checked directly (see the investigation behind this test): once the
-    *reachable* duty-cycle-space curve is used (not the raw unconstrained
-    PV voltage-space curve), `partial_shading_simple` and pattern_c turn out
-    to be unimodal in duty cycle -- the second "local maximum" visible in
-    voltage space needs an R_in no valid duty cycle can present, so it was
-    never actually reachable, and a plain local search was never really
-    trapped there. pattern_a, though, genuinely has two maxima *in reachable
-    duty-cycle space*: ~354.3 W at duty~=0.084 (global) and ~175.9 W at
-    duty~=0.45 (local) -- confirmed by a dense duty-cycle sweep. This test
+    Checked directly (see the investigation behind this test, CLAUDE.md
+    Phase 6 / second major-revision remediation): with each string topology's
+    own correctly-sized converter/load (`config.converter_load_resistance`;
+    a single shared, single-module-sized load put the reachable R_in window
+    entirely below a multi-module string's own R_mp, an unrelated bug a peer
+    reviewer caught), every partial-shading pattern -- not only pattern_a --
+    turns out to have multiple local maxima in reachable duty-cycle space,
+    consistent with bypass-diode partial shading's well-known multi-peak
+    behavior. pattern_a has a local (non-global) maximum near duty~=0.47
+    (~354 W) that is clearly separated from the true global maximum near
+    duty~=0.22 (~450 W), confirmed by a dense duty-cycle sweep. This test
     starts right at that local trap and confirms PeriodicScan escapes it to
     the global MPP, while plain P&O, started from the same point, does not.
     """
     scenario = scenario_partial_shading_complex_pattern_a()
     pv_string = build_pv_string(stc_params, num_modules=len(scenario.irradiances))
+    load_resistance = config.converter_load_resistance(len(scenario.irradiances))
     _, _, _, reachable_global_power = reachable_global_mpp(
-        pv_string, scenario.irradiances, scenario.temperature_c
+        pv_string,
+        scenario.irradiances,
+        scenario.temperature_c,
+        load_resistance=load_resistance,
     )
 
     # Start at pattern_a's local (non-global) maximum in reachable duty-cycle
     # space, confirmed by direct duty-cycle sweep (see docstring above).
-    local_trap_initial_duty = 0.45
+    local_trap_initial_duty = 0.47
 
     # scan_interval_s tuned so exactly one scan happens early in this 2 s
     # scenario and finishes well before the trailing measurement window --

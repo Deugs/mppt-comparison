@@ -54,13 +54,21 @@ def run_partial_shading_scenario(
     initial_duty: float = 0.3,
     sample_period_s: float = config.PARTIAL_SHADING_SAMPLE_PERIOD_S,
     theoretical_max_power: Optional[float] = None,
+    load_resistance: Optional[float] = None,
 ) -> RunResult:
     """Drive `algorithm` through a fixed partial-shading pattern.
 
     Reuse the *same* `pv_string` instance across repeated calls (e.g. across
     Monte Carlo runs) so PVModuleGroup's Isc/Voc cache actually hits --
     constructing a fresh PVString per run would defeat it.
+
+    `load_resistance` defaults to `config.converter_load_resistance(num_modules)`
+    (the string's own topology-correct load, not the single-module constant)
+    when not supplied -- see `config.converter_load_resistance`'s docstring.
     """
+    if load_resistance is None:
+        load_resistance = config.converter_load_resistance(len(scenario.irradiances))
+
     n_samples = int(round(scenario.duration_s / sample_period_s)) + 1
     times = np.arange(n_samples) * sample_period_s
 
@@ -73,7 +81,11 @@ def run_partial_shading_scenario(
 
     for idx, t in enumerate(times):
         v, i = pv_string_operating_point(
-            pv_string, duty, scenario.irradiances, temperature_c=scenario.temperature_c
+            pv_string,
+            duty,
+            scenario.irradiances,
+            load_resistance=load_resistance,
+            temperature_c=scenario.temperature_c,
         )
         voltages[idx] = v
         currents[idx] = i
@@ -83,7 +95,10 @@ def run_partial_shading_scenario(
 
     if theoretical_max_power is None:
         _, _, _, theoretical_max_power = reachable_global_mpp(
-            pv_string, scenario.irradiances, scenario.temperature_c
+            pv_string,
+            scenario.irradiances,
+            scenario.temperature_c,
+            load_resistance=load_resistance,
         )
     theoretical_max_powers = np.full(n_samples, theoretical_max_power)
 
@@ -99,11 +114,23 @@ def run_partial_shading_monte_carlo(
     num_runs: int = config.MONTE_CARLO_RUNS,
     base_seed: int = 0,
     sample_period_s: float = config.PARTIAL_SHADING_SAMPLE_PERIOD_S,
+    load_resistance: Optional[float] = None,
 ) -> List[RunResult]:
     """Same seeding contract as scenarios.run_monte_carlo: run k always uses
-    seed `base_seed + k`, so all algorithms see the same initial-duty sequence."""
+    seed `base_seed + k`, so all algorithms see the same initial-duty sequence.
+
+    `load_resistance` defaults to the string's own topology-correct load (see
+    `run_partial_shading_scenario`'s docstring) rather than the single-module
+    constant.
+    """
+    if load_resistance is None:
+        load_resistance = config.converter_load_resistance(len(scenario.irradiances))
+
     _, _, _, theoretical_max_power = reachable_global_mpp(
-        pv_string, scenario.irradiances, scenario.temperature_c
+        pv_string,
+        scenario.irradiances,
+        scenario.temperature_c,
+        load_resistance=load_resistance,
     )
 
     results = []
@@ -119,6 +146,7 @@ def run_partial_shading_monte_carlo(
             initial_duty=initial_duty,
             sample_period_s=sample_period_s,
             theoretical_max_power=theoretical_max_power,
+            load_resistance=load_resistance,
         )
         results.append(result)
     return results

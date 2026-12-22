@@ -31,7 +31,22 @@ initial duty cycles (and, where applicable, identical sensor-noise draws)
 at each run index -- a paired design that both matches the intuitive
 requirement of a fair comparison and licenses the paired $t$-tests used in
 Section~\ref{sec:results}, rather than treating each algorithm's 50 runs as
-independent unpaired samples.
+independent unpaired samples. The only randomized quantity across runs is
+the initial duty cycle, drawn $D_0\sim U(0.10, 0.85)$ independently for
+each run (the same distribution for every scenario and algorithm) plus,
+where applicable, independent $\pm1\%$ Gaussian sensor-noise draws per
+sample; irradiance, temperature, and -- for the partial-shading
+scenarios -- the per-module shading pattern itself are each a single fixed
+condition per scenario label, not independently resampled per run. This
+is a deliberate scope limitation worth stating plainly: the partial-shading
+results in Section~\ref{sec:partial-shading-results} characterize
+algorithm behavior under four specific, fixed shading configurations
+across a randomized starting point, not a distribution over shading
+patterns in general -- a stronger generalization claim would require
+Monte-Carlo-varying the shading pattern itself (e.g.\ randomized per-module
+irradiance draws, not only randomized initial duty cycle), which this
+paper's scenario design does not attempt and flags as future work in
+Section~\ref{sec:conclusion}.
 
 \subsection{Q-Learning Train/Held-Out Tagging}
 \label{sec:ql-tagging}

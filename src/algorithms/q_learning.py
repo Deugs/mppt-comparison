@@ -252,9 +252,15 @@ def train_q_learning_on_string(
     budget impractical here (~an hour per topology).
     """
 
+    load_resistance = config.converter_load_resistance(len(pv_string.modules))
+
     def operating_point_fn(duty: float, irradiances):
         return pv_string_operating_point(
-            pv_string, duty, irradiances, temperature_c=temperature_c
+            pv_string,
+            duty,
+            irradiances,
+            load_resistance=load_resistance,
+            temperature_c=temperature_c,
         )
 
     return _train_loop(

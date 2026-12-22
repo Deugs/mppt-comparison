@@ -88,7 +88,8 @@ because the true MPP's required $R_{in}$ falls within the converter's
 reachable range. At reduced irradiance it is not: at $200\,$W/m$^2$, the
 unconstrained PV-curve maximum of $46.71\,$W is itself unreachable by this
 converter (it would require $R_{in}=18.6\,\Omega > R_{load}=9.22\,\Omega$),
-and the true reachable maximum is $24.63\,$W -- a $47.3\%$ overstatement if
+and the true reachable maximum is $24.63\,$W -- an $89.6\%$ overstatement
+($(46.71-24.63)/24.63$) relative to what the plant can actually deliver if
 the unconstrained value were used as the efficiency denominator instead.
 Every reference-maximum computation in this paper (single-module and
 multi-module alike) therefore searches duty-cycle space directly against
@@ -97,3 +98,34 @@ against, rather than the PV source's own unconstrained curve, so that a
 reported tracking efficiency near 100\% means the algorithm reached what
 this specific plant can actually deliver, not an idealized target the
 plant itself cannot reach.
+
+\subsubsection{Per-Topology Converter Sizing for Partial-Shading Strings}
+\label{sec:per-topology-sizing}
+The converter design above is sized for a single 250\,W module
+($V_{in}\in[20,40]\,$V, $R_{load}=9.22\,\Omega$). A peer reviewer correctly
+identified that reusing this single fixed load unmodified for the
+2- and 3-module series strings in Section~\ref{sec:scenarios}'s
+partial-shading scenarios is physically inconsistent on two counts: those
+strings' own unshaded open-circuit/MPP voltages (up to
+$3\times37.2=111.6\,$V) far exceed the single-module $V_{in}$ design range,
+and -- more consequentially -- simply dividing the single-module load by the
+number of modules (a naive fixed-output-power argument) puts the
+converter's entire reachable $R_{in}$ range \emph{below} the string's own
+natural MPP resistance $R_{mp}=V_{mp}/I_{mp}$ for every valid duty cycle:
+because a series string carries the same current as one module at $N$
+times the voltage, $R_{mp}$ scales \emph{up} by $N$, not down. Each
+partial-shading topology is instead modeled as having its own dedicated
+converter and DC bus, scaled by module count
+($V_{out,N}=N\cdot V_{out}$, $P_{max,N}=N\cdot P_{max}$, at the same
+$20\,$kHz switching frequency and duty-cycle range), giving
+\[
+R_{load}(N) = \frac{V_{out,N}^2}{P_{max,N}} = N\cdot\frac{V_{out}^2}{P_{max}}
+            = N\cdot R_{load},
+\]
+which reduces to the single-module design at $N=1$ and preserves the same
+$R_{in}$-vs-$R_{mp}$ bracketing relationship that validates the
+single-module sizing in Section~\ref{sec:converter-model} for every string
+topology. Every per-topology partial-shading result in
+Section~\ref{sec:results} uses this scaled load throughout -- both for
+simulating the tracked operating point and for computing the reachable-set
+reference above.

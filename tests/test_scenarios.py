@@ -370,7 +370,15 @@ def test_run_full_sweep_trains_topology_correct_q_learning_for_partial_shading(
     # q_rows exist and are finite (no crash from the wrong voltage_max
     # silently producing nonsense/NaN tracking) for every partial-shading
     # scenario, across both the 2-module and 3-module topologies.
-    assert q_rows["value"].notna().all()
+    # convergence_time_s/settling_time_s are legitimately NaN for a run that
+    # never reaches/settles within tolerance (this test's deliberately tiny
+    # 50-episode/5-step training budget, cheap on purpose for test speed,
+    # need not actually converge on every scenario) -- only metrics that are
+    # always well-defined regardless of convergence are checked here.
+    always_defined = q_rows[
+        ~q_rows["metric"].isin(["convergence_time_s", "settling_time_s"])
+    ]
+    assert always_defined["value"].notna().all()
 
 
 def test_run_full_sweep_wires_correct_sample_period_for_periodic_scan_under_partial_shading(
@@ -420,11 +428,17 @@ def test_run_full_sweep_wires_correct_sample_period_for_periodic_scan_under_part
     assert not pivot["periodic_scan"].equals(pivot["p_and_o"])
 
 
-def test_run_full_sweep_skips_computational_burden_when_baseline_absent(pv_model_stc):
-    """A fuzzy-variants-only sweep has no "p_and_o" entry to normalize
-    against -- must skip the computational-burden step rather than KeyError
-    (regression test: this crashed the real fuzzy_5x5/fuzzy_3x3 sweep after
-    ~35 minutes of otherwise-successful Monte Carlo runs)."""
+def test_run_full_sweep_synthesizes_p_and_o_baseline_for_computational_burden(
+    pv_model_stc,
+):
+    """A fuzzy-variants-only sweep has no "p_and_o" entry in its own swept
+    roster to normalize against. Per CLAUDE.md's Phase 6 / second
+    major-revision remediation, this must *not* mean computational burden is
+    silently skipped (a second peer reviewer correctly pointed out that this
+    previously meant fuzzy_5x5/fuzzy_3x3's compute cost was asserted in prose
+    but never measured) -- it must synthesize a standalone PerturbObserve()
+    baseline purely for timing and still produce a real
+    "_computational_burden" row for every swept algorithm plus that baseline."""
     from src.algorithms.fuzzy_logic import FIVE_LABELS, FuzzyLogicController
     from src.pv_model import extract_two_diode_parameters
 
@@ -439,5 +453,9 @@ def test_run_full_sweep_skips_computational_burden_when_baseline_absent(pv_model
         algorithms, pv_model_stc, params, num_runs=1, log=lambda msg: None
     )
 
-    assert "_computational_burden" not in set(df["scenario"])
-    assert set(df["algorithm"]) == {"fuzzy_5x5"}
+    burden_rows = df[df["scenario"] == "_computational_burden"]
+    assert set(burden_rows["algorithm"]) == {"fuzzy_5x5", "p_and_o"}
+    # The synthesized p_and_o baseline is for timing only -- it must not leak
+    # into the regular per-scenario sweep rows.
+    non_burden_rows = df[df["scenario"] != "_computational_burden"]
+    assert set(non_burden_rows["algorithm"]) == {"fuzzy_5x5"}

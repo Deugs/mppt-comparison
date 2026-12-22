@@ -3,10 +3,15 @@
 
 All results below are drawn directly from the summary statistics and
 hypothesis-test outputs of the 50-run Monte Carlo sweep described in
-Section~\ref{sec:scenarios} (23,112 raw metric rows for the six core
+Section~\ref{sec:scenarios} (23,114 raw metric rows for the six core
 algorithms -- the five described in Section~\ref{sec:algorithms} plus the
 periodic voltage-scan global-search baseline, Section~\ref{sec:periodic-scan}
--- plus a further 7,700 rows for the fuzzy rule-base sensitivity variants).
+-- plus a further 7,704 rows for the fuzzy rule-base sensitivity variants).
+Single-module scenarios are unaffected by the per-topology converter sizing
+introduced in Section~\ref{sec:per-topology-sizing}; only the four
+partial-shading scenarios (Section~\ref{sec:partial-shading-results}) use the
+corrected, topology-scaled load, and only those numbers differ from an
+uncorrected re-run.
 
 \subsection{Steady-State Performance}
 Table~\ref{tab:steady-state} summarizes tracking efficiency, steady-state
@@ -49,9 +54,8 @@ steady-state efficiency gap against a given local tracker is itself
 nearly constant across the 50 runs (a near-zero-variance paired
 difference inflates Cohen's $d$ without indicating an unusually large
 \emph{effect} in the ordinary sense); these specific comparisons are
-reported in \texttt{results/statistical\_tests.csv} but are not quoted
-here for that reason, consistent with this project's own documented
-caveat about near-constant metric groups.
+omitted from the prose for that reason, though the underlying statistics
+are available in the released results archive.
 
 \begin{table}[htbp]
 \centering
@@ -97,11 +101,15 @@ notably more variable than every local-tracking algorithm
 ($\sigma=15.70$ versus $\le3.29$ for every other algorithm) -- this is not
 simply a held-out generalization gap, since steady-state is itself a
 training-distribution scenario. Its \emph{convergence rate} at steady
-state is 80\% (40 of 50 runs), versus 100\% for P\&O, fuzzy logic, SMC,
-and periodic-scan, and 70\% for IncCond (Table~\ref{tab:convergence});
-this should be reported alongside the held-out numbers below rather than
-only the generalization gap, since it shows the tabular policy does not
-fully solve even its own training scenario.
+state is 80\% (40 of 50 runs), versus 100\% for every other algorithm --
+P\&O, IncCond, fuzzy logic, SMC, and periodic-scan all converge in every
+run under these noiseless, constant-irradiance conditions
+(Table~\ref{tab:convergence}); this should be reported alongside the
+held-out numbers below rather than only the generalization gap, since it
+shows the tabular policy does not fully solve even its own training
+scenario. (IncCond's convergence rate drops to 70\% specifically under
+$\pm1\%$ sensor noise, not at this noiseless steady-state condition --
+see Section~\ref{sec:sensor-noise-results}.)
 
 Fig.~\ref{fig:metric-comparison} shows tracking efficiency across all
 eleven scenarios; the two-line caption reflects that Q-learning's bars
@@ -124,8 +132,8 @@ comparison.}
 Table~\ref{tab:conv-settle} reports mean convergence time (first reaching
 within 2\% of the reachable MPP) and settling time (staying within 2\% for
 $\ge100$\,ms, Section~\ref{sec:scenarios}) across the seven single-module
-scenarios -- neither appears in \texttt{summary\_table.csv} alone without
-this aggregation. SMC and fuzzy logic converge fastest ($\le8$\,ms at
+scenarios, aggregated across the two representative conditions discussed
+below. SMC and fuzzy logic converge fastest ($\le8$\,ms at
 steady state); IncCond is consistently the slowest local tracker
 (up to $396$\,ms at steady state), and Q-learning's convergence time grows
 substantially under conditions its discretization was not tuned for
@@ -168,93 +176,161 @@ Periodic Scan & 0.017 & 0.017 & 0.023 & 0.519 \\
 Table~\ref{tab:convergence} reports \emph{convergence rate} -- the
 fraction of the 50 Monte Carlo runs reaching within 2\% of the true
 \emph{reachable} MPP (Section~\ref{sec:reachable-set}) -- for all six
-core algorithms across all eleven scenarios. With the reachable-set
-correction in place, the partial-shading picture is markedly different
-from an unconstrained-reference analysis: no scenario is uniformly 0\%
-across every algorithm, and the periodic-scan global-search baseline
-(Section~\ref{sec:periodic-scan}) reaches \textbf{100\% convergence on
-all four partial-shading configurations} -- direct evidence that the true
-reachable global MPP is findable in every pattern tested, so the
-local-search algorithms' shortfalls reported below are a genuine
-algorithmic limitation of local search, not an artifact of an unreachable
-or miscomputed reference target. One-way ANOVAs on tracking efficiency
-are significant for all four patterns (\emph{simple}: $F=19.57$,
-$p=8.0\times10^{-17}$, $\eta^2=0.250$; \emph{Pattern A}: $F=10.81$,
-$p=1.5\times10^{-9}$, $\eta^2=0.155$; \emph{Pattern B}: $F=22.90$,
-$p=2.1\times10^{-19}$, $\eta^2=0.280$; \emph{Pattern C}: $F=37.47$,
-$p=1.1\times10^{-29}$, $\eta^2=0.389$), and a Friedman test agrees for
-every pattern ($\chi^2=210.06,\,108.59,\,188.22,\,214.41$ respectively,
-all $p<10^{-21}$, $n=50$).
+core algorithms across all eleven scenarios, using the per-topology
+converter load introduced in Section~\ref{sec:per-topology-sizing} (each
+string's own $R_{load}=n\cdot R_{load,\text{single}}$, not the
+single-module constant). This load correction changes the partial-shading
+picture substantially relative to using a single-module-sized load for
+every string topology, discussed further below. No
+scenario is uniformly 0\% across every algorithm, and the periodic-scan
+global-search baseline (Section~\ref{sec:periodic-scan}) reaches
+\textbf{100\% convergence on all four partial-shading configurations} --
+direct evidence that the true reachable global MPP is findable in every
+pattern tested, so the local-search algorithms' shortfalls reported below
+are a genuine algorithmic limitation of local search, not an artifact of
+an unreachable or miscomputed reference target. One-way ANOVAs on
+tracking efficiency are significant for three of the four patterns
+(\emph{simple}: $F=69.97$, $p=5.0\times10^{-48}$, $\eta^2=0.543$;
+\emph{Pattern B}: $F=4.05$, $p=1.4\times10^{-3}$, $\eta^2=0.064$;
+\emph{Pattern C}: $F=22.62$, $p=3.4\times10^{-19}$, $\eta^2=0.278$), but
+\emph{Pattern A}'s is not ($F=1.63$, $p=0.153$, $\eta^2=0.027$) --
+despite a Friedman test agreeing for \emph{every} pattern, Pattern A
+included ($\chi^2=206.39,\,112.87,\,98.13,\,183.19$ for simple/A/B/C
+respectively, all $p<10^{-21}$, $n=50$). This ANOVA/Friedman
+disagreement on Pattern A specifically (not seen for the other three
+patterns) is itself informative rather than a contradiction to be
+puzzled over: Section~\ref{sec:results}'s steady-state discussion already
+establishes that this paper treats the rank-based, paired Friedman test
+as the more appropriate cross-algorithm comparison for these
+non-normal, often multi-modal metrics, precisely because the one-way
+ANOVA's equal-variance, independent-samples assumptions break down when
+a metric's distribution is itself multi-modal within a group -- which is
+exactly what happens on Pattern A, where several algorithms' tracking
+efficiency clusters into two or more distinct basins rather than one
+unimodal distribution around a single mean (detailed below), inflating
+within-group variance enough to mask a real, paired, Friedman-detected
+difference.
 
-The four patterns split cleanly into two regimes, confirmed by a direct
-dense duty-cycle sweep (300 points over $[0.05, 0.90]$, the same
-resolution \texttt{reachable\_global\_mpp} uses) of the actual reachable
-power landscape for each pattern. \emph{Simple} and \emph{Pattern C} are
-each genuinely unimodal in reachable duty-cycle space: the sweep finds
-exactly one local maximum for each ($D=0.434$, $P=192.85$\,W for simple;
-$D=0.186$, $P=402.70$\,W for Pattern C) -- consistent with the four
-single-mechanism local trackers (P\&O, fuzzy logic, IncCond, SMC)
-converging there uniformly regardless of randomized initial duty cycle.
-(The unconstrained PV string curve for \emph{simple} does have a second,
-higher-power candidate near $D\approx0.16$, $P\approx206$\,W -- but this
-point requires an $R_{in}$ outside what this converter can present at any
-valid duty cycle, the same reachable-set mechanism documented for the
-single-module 200\,W/m$^2$ case in Section~\ref{sec:reachable-set}, so it
-does not appear as a second \emph{reachable} maximum and the single
-remaining peak at $192.85$\,W is both the only local maximum and the true
-global one within the converter's actual operating range.) \emph{Pattern
-A} and \emph{Pattern B}, by contrast, are genuinely bimodal in reachable
-duty-cycle space: Pattern A has a true global maximum at $D=0.084$,
-$P=354.34$\,W, and a second, substantially lower basin spanning
-$D\approx0.37$--$0.39$ at $P\approx170$--$185$\,W (roughly
-$48$--$52\%$ below the global peak); Pattern B has its global maximum at
-$D=0.454$, $P=175.96$\,W and a second, lower basin spanning
-$D\approx0.14$--$0.17$ at $P\approx123$--$133$\,W (roughly
-$24$--$30\%$ below the global peak). This is exactly the structure that
-explains the partial local-search convergence rates: 38\% and 92\% of
-randomized initial duty draws for P\&O, fuzzy logic, and SMC avoid the
-lower basin on Pattern A and Pattern B respectively, while the rest
-converge to the basin they happen to start closer to and never escape it
--- and periodic-scan's explicit full-range resampling reliably finds the
-true global basin regardless of where it starts (100\% on both patterns).
-Holm-corrected paired $t$-tests on Pattern A confirm
-periodic-scan's tracking efficiency is significantly higher than every
-single-mechanism local tracker's (vs.\ P\&O: $t=-4.42$,
-$p_{\text{Holm}}=2.8\times10^{-4}$, $d=-0.62$; vs.\ IncCond: $t=-7.17$,
-$p_{\text{Holm}}=4.0\times10^{-8}$, $d=-1.01$; vs.\ fuzzy logic:
-$t=-4.12$, $p_{\text{Holm}}=5.8\times10^{-4}$, $d=-0.58$; vs.\ SMC:
-$t=-4.03$, $p_{\text{Holm}}=5.9\times10^{-4}$, $d=-0.57$) -- though
-notably \emph{not} higher than Q-learning's ($t=7.48$,
-$p_{\text{Holm}}=1.6\times10^{-8}$, $d=1.06$, in Q-learning's favor):
-the dual-agent Q-learning design's string-topology agent
-(Section~\ref{sec:q-learning-algorithm}), despite never training on
-Pattern A itself, outperforms periodic-scan's raw tracking efficiency
-here even though both reach 100\% convergence -- because periodic-scan,
-once it has found the right operating region, continues to pay a
-recurring re-scan cost (discussed below) that Q-learning's learned policy
-does not.
+All four patterns are genuinely multimodal under the corrected
+per-topology load, confirmed by a direct dense duty-cycle sweep (300--400
+points over $[0.05, 0.90]$, the same resolution
+\texttt{reachable\_global\_mpp} uses) of the actual reachable power
+landscape for each pattern -- a materially different picture from an
+analysis that (using a single-module-sized load for every string
+topology, the inconsistency a peer reviewer correctly flagged,
+Section~\ref{sec:per-topology-sizing}) found \emph{simple} and Pattern C
+unimodal and only Pattern A/B bimodal.
+\emph{Simple} has three local maxima: the true global at $D=0.050$,
+$P=202.97$\,W, a second basin at $D=0.600$, $P=192.85$\,W ($94.6\%$ of
+global), and a third, shallow basin at $D=0.297$, $P=117.61$\,W
+($57.9\%$). \emph{Pattern A} has five: the global at $D=0.220$,
+$P=449.59$\,W, and four lower basins at $D=0.472$ ($354.34$\,W,
+$78.8\%$), $D=0.363$ ($322.90$\,W, $71.8\%$), $D=0.638$ ($184.90$\,W,
+$41.1\%$), and $D=0.685$ ($175.96$\,W, $39.1\%$). \emph{Pattern B} has
+four: the global at $D=0.306$, $P=243.14$\,W, and three lower basins at
+$D=0.054$ ($176.84$\,W, $72.7\%$), $D=0.685$ ($175.96$\,W, $72.4\%$), and
+$D=0.514$ ($132.81$\,W, $54.6\%$). \emph{Pattern C} has two: the global
+at $D=0.529$, $P=402.70$\,W, and one lower basin at $D=0.184$
+($235.21$\,W, $58.4\%$).
 
-Across all four patterns, IncCond is consistently the weakest
-single-mechanism local tracker (72\%, 30\%, 70\%, and 44\% convergence on
-simple, Pattern A, Pattern B, and Pattern C respectively) -- the same
-noise/boundary-case sensitivity documented in
-Section~\ref{sec:sensor-noise-results} plausibly compounds under partial
-shading's sharper, bypass-diode-induced voltage transitions, though we
-have not traced individual partial-shading runs with the same
-direct-tracing rigor applied to the sensor-noise case to confirm the
-identical mechanism. Holm-corrected paired $t$-tests confirm IncCond's
-Pattern C deficit specifically is significant and substantial against
-every other algorithm (vs.\ P\&O: $t=7.71$,
-$p_{\text{Holm}}=4.8\times10^{-9}$, $d=1.09$; vs.\ fuzzy logic: $t=-7.59$,
-$p_{\text{Holm}}=6.6\times10^{-9}$, $d=-1.07$; vs.\ SMC: $t=-7.56$,
-$p_{\text{Holm}}=6.6\times10^{-9}$, $d=-1.07$; vs.\ Q-learning:
-$t=-5.78$, $p_{\text{Holm}}=1.5\times10^{-6}$, $d=-0.82$;
-vs.\ periodic-scan: $t=-4.65$, $p_{\text{Holm}}=5.1\times10^{-5}$,
-$d=-0.66$) -- all large effect sizes, confirming the 44\% convergence
+To translate this landscape into which basin the Monte Carlo's
+randomized initial duty cycles ($D_0\sim U(0.10,0.85)$,
+Section~\ref{sec:scenarios}) actually reach, we directly traced the final
+converged power of all 50 P\&O runs per pattern (P\&O, fuzzy logic, and
+SMC share essentially identical convergence rates in
+Table~\ref{tab:convergence}, so P\&O's clustering is representative of
+all three). On \emph{simple}, 14/50 runs ($28\%$) reach the global
+basin and 36/50 ($72\%$) land in the $192.85$\,W basin; none of the 50
+runs reach the shallow third basin at $117.61$\,W, so it is a real local
+maximum on the landscape sweep but was never observed as a practical
+attractor for a 50-run local-search Monte Carlo. On \emph{Pattern A},
+17/50 ($34\%$) reach the global basin, 24/50 ($48\%$) land in the
+$354$\,W-region basin, and 9/50 ($18\%$) land in the $176$\,W-region
+basin. On \emph{Pattern B}, 32/50 ($64\%$) reach the global basin and
+18/50 ($36\%$) land in the $176$\,W-region basin. On \emph{Pattern C},
+45/50 ($90\%$) reach the global basin and 5/50 ($10\%$) land in a
+secondary basin near $308$\,W -- close to, though not an exact grid match
+for, the dense sweep's $235.21$\,W local maximum, plausibly because the
+true local-search attractor sits on a shallow shoulder the 400-point grid
+undersamples precisely. In every pattern, periodic-scan's explicit
+full-range resampling reliably finds the true global basin regardless of
+where it starts (100\% on all four), while the five single-run local and
+learning mechanisms split across basins depending on where their
+randomized initial duty cycle happens to land.
+
+Holm-corrected paired $t$-tests on Pattern A -- the one pattern whose
+one-way ANOVA is not itself significant, above -- confirm periodic-scan's
+tracking efficiency is significantly higher than every single-mechanism
+local tracker's (vs.\ P\&O: $t=-3.21$, $p_{\text{Holm}}=1.6\times10^{-2}$,
+$d=-0.45$; vs.\ IncCond: $t=-4.02$, $p_{\text{Holm}}=1.6\times10^{-3}$,
+$d=-0.57$; vs.\ fuzzy logic: $t=-3.17$, $p_{\text{Holm}}=1.6\times10^{-2}$,
+$d=-0.45$; vs.\ SMC: $t=-3.14$, $p_{\text{Holm}}=1.6\times10^{-2}$,
+$d=-0.44$) -- though, as on the pre-correction landscape, notably
+\emph{not} higher than Q-learning's (vs.\ periodic-scan: $t=-8.13$,
+$p_{\text{Holm}}=1.8\times10^{-9}$, $d=-1.15$, in Q-learning's favor) and
+statistically indistinguishable from every local tracker's (vs.\ P\&O:
+$t=0.04$, $p_{\text{Holm}}=1.0$, $d=0.01$; vs.\ IncCond: $t=-0.98$,
+$p_{\text{Holm}}=1.0$, $d=-0.14$) -- Q-learning's raw tracking efficiency
+on Pattern A is, by this measure, not distinguishable from the five
+local-mechanism algorithms' despite reaching only $8\%$ convergence
+(Table~\ref{tab:convergence}, discussed further below): convergence rate
+(binary, within-2\%) and mean tracking efficiency (continuous) are
+different metrics, and a policy that lands reliably just outside the 2\%
+band can still post a tracking efficiency statistically similar to one
+that mostly lands inside it.
+
+A pattern not visible in the convergence-rate table alone: on
+\emph{Pattern B}, Q-learning's $94\%$ convergence rate and $92.5\%$ mean
+tracking efficiency are both \emph{higher} than periodic-scan's own
+($100\%$ convergence, $89.0\%$ efficiency) -- confirmed by a Holm-corrected
+paired $t$-test in Q-learning's favor ($t=6.03$,
+$p_{\text{Holm}}=2.7\times10^{-6}$, $d=0.85$). This is the same
+scan-versus-track tradeoff already documented for periodic-scan at
+steady state (Section~\ref{sec:results}): periodic-scan's recurring
+full-range re-scans impose a continuing efficiency cost even once it has
+found the right basin, which Q-learning's learned (if imperfect) policy
+does not pay once it settles.
+
+IncCond is the weakest single-mechanism local tracker on every pattern
+except Pattern A, where it ties the others (simple: $20\%$; Pattern A:
+$34\%$; Pattern B: $58\%$; Pattern C: $60\%$, versus $28\%/34\%/64\%/90\%$
+for P\&O, fuzzy logic, and SMC). Direct tracing of all 50 IncCond runs
+per pattern (the same method used for P\&O above) shows this is not
+simply "the same basin split, less often": unlike P\&O, fuzzy logic, and
+SMC, which each cluster cleanly into the 2--3 basins the dense sweep
+identifies, IncCond's final power spreads across many distinct
+intermediate values that match none of the identified local maxima
+cleanly. On Pattern C specifically, IncCond's 50 runs land at 15 distinct
+power levels spanning $58.6\%$ to $99.8\%$ of the global maximum, 11 of
+them reached by only a single run -- compared to P\&O's clean 2-cluster
+split (90\% global, 10\% secondary basin) on the same pattern. On
+\emph{simple}, IncCond also reaches two power levels near the shallow
+third basin ($110$\,W and $118$\,W) that P\&O, fuzzy logic, and SMC never
+reach in 50 runs each. This diffuse scatter is consistent with (though
+this direct trace does not by itself fully isolate) the same
+decision-rule mechanism documented for sensor noise in
+Section~\ref{sec:sensor-noise-results}: IncCond's direction decision
+depends on a small, easily-dominated $dV$/$dI$ ratio, and partial
+shading's bypass-diode transitions create many small-$dV$ "knees" in the
+duty-cycle-power landscape (not only the two or three genuine local
+maxima) where a premature boundary-case misfire can strand the duty cycle
+at an intermediate point that is not itself a local maximum of the true
+landscape. Holm-corrected paired $t$-tests confirm IncCond's Pattern C
+deficit specifically is significant and substantial against every other
+algorithm (vs.\ P\&O: $t=5.80$, $p_{\text{Holm}}=4.3\times10^{-6}$,
+$d=0.82$; vs.\ fuzzy logic: $t=-5.78$, $p_{\text{Holm}}=4.3\times10^{-6}$,
+$d=-0.82$; vs.\ SMC: $t=-5.75$, $p_{\text{Holm}}=4.3\times10^{-6}$,
+$d=-0.81$) -- all large effect sizes, confirming the $60\%$ convergence
 figure on Pattern C reflects a real, substantial deficit rather than a
-handful of borderline runs pulling a summary statistic down.
-Fig.~\ref{fig:convergence-heatmap} shows the raw convergence-rate pattern
-across every scenario, not only the partial-shading ones.
+handful of borderline runs pulling a summary statistic down. (IncCond's
+tracking-efficiency gap against Q-learning and periodic-scan on this
+pattern is directionally the same but not itself statistically
+significant at this sample size -- vs.\ Q-learning: $t=0.20$,
+$p_{\text{Holm}}=0.85$; vs.\ periodic-scan: $t=-2.24$,
+$p_{\text{Holm}}=0.059$ -- since Q-learning's own convergence rate here
+is itself only $48\%$.) Fig.~\ref{fig:convergence-heatmap} shows the raw
+convergence-rate pattern across every scenario, not only the
+partial-shading ones.
 
 \begin{table}[htbp]
 \centering
@@ -264,17 +340,17 @@ across every scenario, not only the partial-shading ones.
 \toprule
 Scenario & P\&O & IncCond & Fuzzy & Q-learn.\ & SMC & Per.\ Scan \\
 \midrule
-Steady state             & 100 & 70  & 100 & 80\textsuperscript{a} & 100 & 100 \\
+Steady state             & 100 & 100 & 100 & 80\textsuperscript{a} & 100 & 100 \\
 Multi-level irradiance   & 100 & 100 & 100 & 100 & 100 & 100 \\
 Step-change irradiance   & 100 & 100 & 100 & 100\textsuperscript{a} & 100 & 100 \\
 Rapid double step        & 100 & 100 & 100 & 100 & 100 & 100 \\
 Temperature step         & 100 & 100 & 100 & 80  & 100 & 100 \\
 Rapid fluctuation        & 100 & 100 & 100 & 100 & 100 & 100 \\
 Sensor noise             & 100 & 70  & 100 & 70  & 100 & 100 \\
-Shading (simple)         & 100 & 72  & 100 & 68  & 100 & 100 \\
-Shading Pattern A        & 38  & 30  & 38  & 100 & 38  & 100 \\
-Shading Pattern B        & 92  & 70  & 92  & 58  & 92  & 100 \\
-Shading Pattern C        & 100 & 44  & 100 & 98  & 100 & 100 \\
+Shading (simple)         & 28  & 20  & 28  & 0   & 28  & 100 \\
+Shading Pattern A        & 34  & 34  & 34  & 8   & 34  & 100 \\
+Shading Pattern B        & 64  & 58  & 64  & 94  & 64  & 100 \\
+Shading Pattern C        & 90  & 60  & 90  & 48  & 90  & 100 \\
 \bottomrule
 \multicolumn{7}{l}{\footnotesize\textsuperscript{a}Training-distribution scenario for Q-learning.}
 \end{tabular}
@@ -328,39 +404,53 @@ escaping the clamp at each irradiance transition rather than staying
 frozen. See Section~\ref{sec:conclusion} for what this implies about the
 other results in this paper.
 
-On \emph{simple} specifically, which is unimodal in reachable duty-cycle
-space (above), all five single-run-local and learning algorithms land
-close to the same point rather than splitting across distinct basins.
-Fig.~\ref{fig:trajectory-shading} illustrates one representative run:
-P\&O, IncCond, fuzzy logic, and SMC each converge to within numerical
-precision of the true reachable global MPP ($192.84$--$192.85$\,W,
-$100.0\%$ of the $192.85$\,W reachable global maximum); the dual-agent
-Q-learning design's string-topology agent, despite \emph{simple} being
-held-out by construction (Section~\ref{sec:ql-tagging}), reaches
-$187.91$\,W ($97.4\%$) -- a modest generalization gap, not the severe
-qualitative failure seen in this same scenario before the voltage-binning
-and string-training fixes were applied (Section~\ref{sec:q-learning-algorithm}).
-Periodic-scan, despite reaching 100\% convergence over the full 50-run
-Monte Carlo sweep, is at a comparatively lower $173.92$\,W ($90.2\%$) at
-this particular snapshot in time -- not because it fails to find the
-right region, but because its periodic full-range re-scans
-(Section~\ref{sec:periodic-scan}) continue to interrupt otherwise-settled
-tracking throughout the run, the same recurring cost documented for the
-steady-state scenario above. This is the central, corrected picture for
-\emph{simple}: once the reachable-set reference is used, local search is
-not merely "stuck at a local maximum 6.5\% below global" -- it is at the
-true global optimum, and the earlier framing was itself an artifact of
-comparing against an unreachable reference.
+On \emph{simple} specifically -- now confirmed three-basin, not unimodal,
+under the corrected per-topology load -- Fig.~\ref{fig:trajectory-shading}
+illustrates one representative run (fixed initial duty $D_0=0.3$, which
+happens to sit almost exactly on the shallow third basin's own peak at
+$D=0.297$): P\&O, fuzzy logic, and SMC all escape that nearby shallow
+basin and climb instead to the \emph{second} basin at $D=0.600$,
+$P=192.85$\,W ($94.6\%$ of the $202.97$\,W true reachable global maximum)
+-- not the global optimum, but the deeper of the two basins reachable
+from this particular start. IncCond, by contrast, remains trapped at the
+shallow basin it started on, $P=117.61$\,W ($57.9\%$) -- a direct
+illustration, in a single trajectory, of the diffuse-scatter tendency
+quantified across 50 runs above. The dual-agent Q-learning design's
+string-topology agent, despite extensive training
+(Section~\ref{sec:q-learning-algorithm}), reaches only $P=137.45$\,W
+($67.7\%$) at the scenario's end, between the two basins and not clearly
+settled on either -- consistent with \emph{simple}'s $0\%$ Monte Carlo
+convergence rate (Table~\ref{tab:convergence}), the worst of any
+scenario for this algorithm. Periodic-scan reaches $P=131.39$\,W
+($64.7\%$) at this particular snapshot -- not because it fails to find
+the right region over the full run (it reaches $100\%$ Monte Carlo
+convergence on this pattern), but because its periodic full-range
+re-scans (Section~\ref{sec:periodic-scan}) continue to interrupt
+otherwise-settled tracking throughout the run, the same recurring cost
+documented for the steady-state scenario above; a later snapshot in the
+same run would show it at or near the global optimum. This single
+trajectory is a concrete illustration of the paragraph above's broader
+point: with the corrected, topology-scaled load, \emph{simple} is no
+longer the clean "everyone-converges" case an uncorrected,
+single-module-load analysis would report -- it is itself a genuinely multimodal
+landscape in which even a single representative run can produce three
+qualitatively different outcomes (escape to a non-global local basin,
+entrapment at the nearest shallow basin, or an unsettled intermediate
+point) depending on the algorithm's search mechanism.
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=\linewidth]{../results/figures/trajectory_partial_shading_simple.png}
 \caption{Power tracking trajectories under simple partial shading
-(1000/400\,W/m$^2$), one representative run. P\&O, IncCond, fuzzy logic,
-and SMC all converge to the true reachable global MPP ($192.85$\,W);
-Q-learning's string-topology agent (held-out on this exact pattern)
-reaches $187.91$\,W; periodic-scan's recurring re-scans keep it below full
-convergence at this snapshot despite reaching the right region.}
+(1000/400\,W/m$^2$), one representative run (fixed initial duty
+$D_0=0.3$). P\&O, fuzzy logic, and SMC converge to the second-highest
+reachable basin ($192.85$\,W, $94.6\%$ of the true global maximum);
+IncCond remains trapped at a shallow basin near its own starting duty
+cycle ($117.61$\,W, $57.9\%$); Q-learning's string-topology agent and
+periodic-scan are both still unsettled between basins at this particular
+snapshot (periodic-scan because of its recurring full-range re-scans,
+which still reach the global optimum reliably over the full
+50-run Monte Carlo sweep).}
 \label{fig:trajectory-shading}
 \end{figure}
 
@@ -369,18 +459,22 @@ convergence at this snapshot despite reaching the right region.}
 IncCond's convergence rate under $\pm1\%$ Gaussian sensor noise
 (Section~\ref{sec:scenarios}) is 70\% (35 of 50 runs), markedly lower than
 P\&O, fuzzy logic, SMC, and the periodic-scan baseline (all 100\%); its
-tracking efficiency at $65.3\pm3.8\%$ is likewise the lowest of the six
-algorithms by a wide margin (one-way ANOVA across all six,
-$F=6172.55$, $p<10^{-294}$, $\eta^2=0.991$). We investigated this directly
+tracking efficiency at $65.3\pm3.8\%$ is, with Q-learning's held-out
+$60.7\%$ (Section~\ref{sec:results}), one of the two lowest of the six
+algorithms by a wide margin over the other four (one-way ANOVA across all
+six, $F=6172.55$, $p<10^{-294}$, $\eta^2=0.991$) -- though the two
+failures are mechanistically unrelated (IncCond's is a decision-rule/noise
+mismatch traced below; Q-learning's is a held-out-generalization gap, not
+present at all for the other algorithms, which have no train/held-out
+distinction). We investigated this directly
 by tracing individual failing runs rather than assuming a code defect:
 the cause is a genuine noise-to-signal mismatch in IncCond's own
 decision rule, not the duty-cycle-clamp bug already documented in
 Section~\ref{sec:partial-shading-results}. IncCond's direction decision
 compares consecutive-sample voltage and current differences
 ($dV$, $dI$), and treats $|dV|$ below $\varepsilon_{dV}=10^{-3}$\,V
-(Section~\ref{sec:q-learning-algorithm}'s sibling tuning-protocol
-discussion applies equally here) as the boundary case requiring a sign-of-
-$dI$ fallback. At this panel's steady-state operating voltages
+(Section~\ref{sec:tuning-protocol} applies equally here) as the boundary
+case requiring a sign-of-$dI$ fallback. At this panel's steady-state operating voltages
 ($V\approx30$--$35$\,V), a single $0.001$ duty-cycle step (IncCond's fixed
 step size) produces a true, noise-free $|dV|$ of only
 $0.007$--$0.014$\,V, measured directly from the plant model -- but
@@ -414,32 +508,74 @@ evaluates it: the dual-agent design's string-topology agent
 shading, unlike the earlier single-module-only design, but deliberately on
 patterns distinct from every evaluation pattern, so the held-out
 designation reflects genuine pattern-level generalization rather than a
-full topology gap. Perhaps counter-intuitively, partial shading is no
-longer Q-learning's worst held-out category once the string-topology
-agent is trained on \emph{some} shading: tracking efficiency there
-($85.9$--$90.2\%$ across the four patterns) is now notably
-\emph{better} than two single-module held-out scenarios,
+full topology gap. Under the corrected per-topology load
+(Section~\ref{sec:per-topology-sizing}), partial-shading tracking
+efficiency across the four patterns is $75.4\%$--$92.5\%$ (simple: $75.4\%$;
+Pattern A: $78.4\%$; Pattern B: $92.5\%$; Pattern C: $83.5\%$) -- still, at
+its minimum, above the two worst single-module held-out scenarios,
 \emph{sensor\_noise\_robustness} ($60.7\%$) and \emph{temperature\_step}
-($64.3\%$, discussed below) -- both evaluated by the single-module agent,
-which was never retrained as part of this remediation. This is itself an
-informative result: it is specifically training on \emph{some} instances
-of a condition category (shading patterns, in this case) that closes most
-of the generalization gap for that category, not merely having a larger
-or more diverse training set in general -- the single-module agent's
-training distribution (flat irradiance only, STC temperature only, no
-noise) still leaves it exposed on every axis it was never trained to
-vary at all.
+($64.3\%$, discussed below), but by a substantially narrower margin than
+an uncorrected, single-module-load analysis would report
+($85.9$--$90.2\%$), and with far more per-pattern variance than that
+narrower range suggested.
+
+That per-pattern variance is dramatic once convergence rate (not just
+mean tracking efficiency) is examined: the string-topology agent's
+Monte Carlo convergence rate swings from $0\%$ on \emph{simple} to
+$8\%$ on Pattern A, $94\%$ on Pattern B, and $48\%$ on Pattern C
+(Table~\ref{tab:convergence}) -- a far less uniform picture than the
+efficiency range alone suggests, and a direct reversal of the
+single-module-load draft's own headline finding, which reported Q-learning
+reaching \emph{100\%} convergence on Pattern A specifically (its best
+result) while trailing on every other pattern. A second peer reviewer
+flagged that specific asymmetry as a plausible artifact of a low-duty
+bias in the learned policy rather than genuine pattern-level
+generalization, and proposed inspecting the trained agent's own greedy
+policy directly to distinguish the two explanations. We did so: a direct
+dump of the greedy action (arg max over the three duty-cycle actions) at
+every one of the agent's $30\times7=210$ discretized (voltage, $dP/dV$)
+states shows the "decrease duty" action selected in $97.1\%$ of states
+for the 2-module string agent and $96.7\%$ for the 3-module agent,
+"increase duty" in the remaining $2.9\%$/$3.3\%$ (confined to a narrow
+band of voltage bins), and "hold" in \emph{zero} states for either
+agent. This is direct, reproducible evidence that both trained agents'
+policies are a near-constant directional bias rather than a genuinely
+context-sensitive, state-dependent one -- confirming the reviewer's
+concern in a structural sense. It also directly explains the Pattern A
+reversal: the same near-constant-bias policy structure that happened to
+land in the global basin under the old (uncorrected) landscape's duty
+geometry now lands in the global basin only $8\%$ of the time under the
+corrected landscape, where the basin positions have moved
+(Section~\ref{sec:partial-shading-results}) -- the policy itself did not
+become worse, the geometry it is blindly biased against changed. This is
+the more defensible resolution of the original asymmetry: not that
+Q-learning "generalizes well to Pattern A specifically," but that a
+near-constant low-duty-leaning policy's apparent per-pattern success is
+largely an accident of where each pattern's basins happen to sit relative
+to that bias, which is confirmed here but not, by this evidence alone,
+fully mechanistically traced at the level of individual run trajectories
+-- a natural next step we flag rather than overclaim. We note, without
+fully resolving it here, that the policy's bias does not straightforwardly
+predict the specific $0\%/8\%/94\%/48\%$ ordering either (Pattern B's
+global optimum sits at a middle duty cycle, $D=0.306$, yet is this
+agent's best-performing pattern by a wide margin) -- the structural
+non-context-sensitivity of the policy is well-evidenced, but a complete
+account of why it lands where it does on each specific pattern would
+require per-run trajectory tracing beyond this aggregate policy dump,
+which we leave as a direction for follow-up work rather than a claim this
+paper makes.
 
 Notably, \emph{temperature\_step} -- a single-dimension change (temperature
 only, same single-module topology, same irradiance) rather than a
 topology change -- produces a held-out tracking efficiency of only
-$64.3\%$, comparable in severity to two of the four partial-shading
-patterns and well below every other held-out scenario except
-\emph{sensor\_noise\_robustness} and \emph{partial\_shading\_simple}. This
-is not merely an unseen-condition penalty: convergence rate for this
-scenario is unchanged from before the temperature-step-away portion of the
-run (80\%, identical to the other held-out scenarios' pre-step behavior),
-but tracking efficiency collapses because the agent enters sustained,
+$64.3\%$, worse than every partial-shading pattern despite being only a
+single-dimension shift, and essentially tied with
+\emph{sensor\_noise\_robustness} ($60.7\%$) as the agent's two worst
+held-out categories overall. This is not merely an unseen-condition
+penalty: the convergence rate for this scenario is $80\%$ (identical to
+its own training-distribution convergence rate at \emph{steady\_state}
+above), so the shortfall is not a failure to ever reach the reference
+power -- tracking efficiency collapses because the agent enters sustained,
 large-amplitude oscillation after the 25$\to$50\textdegree C step
 (steady-state oscillation p2p rises from a few watts to $\sim$100\,W) --
 consistent with its fixed voltage-bin discretization
@@ -507,10 +643,14 @@ version of the "reduced rule base matches full performance" contribution
 this sensitivity analysis was designed to test than either test alone
 provides. This result has direct practical relevance given the
 computational-burden finding below: fuzzy logic's $49$-rule Mamdani
-inference is measured at roughly $244\times$ P\&O's per-step cost
-(Table~\ref{tab:burden}), so a rule-base reduction confirmed equivalent at
-a practically meaningful margin directly reduces that overhead without a
-statistically-masked performance cost.
+inference is measured at roughly two orders of magnitude above P\&O's
+per-step cost in every repeated trial (Table~\ref{tab:burden}), so a
+rule-base reduction confirmed equivalent at a practically meaningful
+margin directly reduces that overhead without a statistically-masked
+performance cost, even though (as Table~\ref{tab:burden}'s own discussion
+notes) the exact ordering between the $5\times5$ and $3\times3$ variants'
+absolute costs is not itself reliably resolved by this measurement
+methodology.
 Fig.~\ref{fig:fuzzy-sensitivity} shows the full per-scenario comparison,
 not only the steady-state figures quoted above.
 
@@ -540,46 +680,77 @@ all eleven scenarios, $3\times3$ vs.\ $5\times5$ vs.\ full $7\times7$.}
 \subsection{Computational Burden}
 \label{sec:computational-burden}
 Table~\ref{tab:burden} reports mean per-\texttt{step()} wall-clock time,
-normalized to P\&O, for all six algorithms. Fuzzy logic's Mamdani inference
-and centroid defuzzification over a 201-point grid make it roughly two
-orders of magnitude more expensive than P\&O; Q-learning's table lookup is
-substantially cheaper than fuzzy logic but still more than an order of
-magnitude above P\&O, reflecting per-step NumPy discretization overhead
-rather than the lookup itself. The periodic-scan baseline
-(Section~\ref{sec:periodic-scan}) sits below both, at roughly $3\times$
+normalized to P\&O, for all eight algorithms (the six core algorithms plus
+the two fuzzy rule-base variants), averaged across three independent,
+otherwise-idle measurement trials rather than a single run, after an
+initial single-trial measurement (embedded in the production Monte Carlo
+sweep) was found to disagree with physical expectation for the fuzzy
+variants specifically -- caught by noticing $3\times3$ measured as
+\emph{more} expensive than $5\times5$, which cannot be a real property of
+a smaller rule base, and traced to CPU contention from an unrelated
+background process rather than a defect in the measurement code itself.
+Fuzzy logic's Mamdani inference and centroid defuzzification over a
+201-point grid make it roughly two orders of magnitude more expensive
+than P\&O in every one of the three repeated trials; Q-learning's table
+lookup is substantially cheaper than fuzzy logic but still more than an
+order of magnitude above P\&O, reflecting per-step NumPy discretization
+overhead rather than the lookup itself. The periodic-scan baseline
+(Section~\ref{sec:periodic-scan}) sits close to SMC, at roughly $1.5$--$2\times$
 P\&O's cost, since its per-step cost is dominated by the same internal
 P\&O tracker between scans, with the duty-cycle sweep itself amortized
-over many samples. IncCond remains close to P\&O's baseline cost; SMC is
-somewhat above it, the extra cost of the boundary-clamp check added in
-Section~\ref{sec:partial-shading-results}, as Fig.~\ref{fig:computational-burden}
-shows directly. Wall-clock time is a
-practical, deployment-relevant metric, but it conflates algorithmic
-complexity with implementation detail (NumPy vectorization overhead,
-Python interpreter cost, and run-to-run timing variance -- SMC's and
-periodic-scan's measurements here are each a single fixed-operating-point
-timing, not a Monte Carlo distribution, so the exact multipliers should be
-read as order-of-magnitude estimates, not point estimates with a
-meaningful confidence interval) that an operation-count or FLOP-based
-metric would isolate; we report wall-clock time here because it is what a
-real embedded MPPT controller's sample-period budget actually constrains,
-but treat the relative orders-of-magnitude (not the exact multipliers) as
-the robust takeaway.
+over many samples. IncCond remains close to or even below P\&O's own
+baseline cost across trials; SMC is modestly above it, the extra cost of
+the boundary-clamp check added in
+Section~\ref{sec:partial-shading-results}, as
+Fig.~\ref{fig:computational-burden} shows directly. The three fuzzy
+rule-base sizes' \emph{relative} ordering among themselves is not
+reliably resolved by this methodology: across the three repeated trials,
+$5\times5$'s multiplier ranged $117$--$203\times$ and $3\times3$'s ranged
+$150$--$211\times$, overlapping substantially and, in one individual
+trial, even reversing the physically-expected ordering (both variants
+measured \emph{above} the full $7\times7$'s own multiplier in that
+trial). Only the broad finding -- full $7\times7$ fuzzy logic costs
+roughly two orders of magnitude more than the perturbative and
+model-based algorithms, and the reduced variants sit in the same broad
+regime, substantially below $7\times7$ but not reliably distinguishable
+from each other -- should be read as robust; a warmed-up,
+larger-repetition micro-benchmark run separately from the production
+measurement pipeline does recover the physically-expected monotonic
+ordering ($7\times7 > 5\times5 > 3\times3$, $917/755/736\,\mu$s per step),
+supporting that the true ordering is monotonic but that this paper's
+standard single-fixed-operating-point measurement methodology (applied
+uniformly to every algorithm in Table~\ref{tab:burden} for consistency)
+is simply not precise enough at these microsecond scales to resolve it
+reliably. Wall-clock time is a practical, deployment-relevant metric, but
+it conflates algorithmic complexity with implementation detail (NumPy
+vectorization overhead, Python interpreter cost, and run-to-run timing
+variance -- SMC's and periodic-scan's measurements here are each a
+fixed-operating-point timing, not a Monte Carlo distribution, so the
+exact multipliers should be read as order-of-magnitude estimates, not
+point estimates with a meaningful confidence interval) that an
+operation-count or FLOP-based metric would isolate; we report wall-clock
+time here because it is what a real embedded MPPT controller's
+sample-period budget actually constrains, but treat the relative
+orders-of-magnitude (not the exact multipliers) as the robust takeaway.
 
 \begin{table}[htbp]
 \centering
-\caption{Computational Burden (Relative to P\&O = 1.0)}
+\caption{Computational Burden (Relative to P\&O = 1.0, Mean of 3 Trials)}
 \label{tab:burden}
 \begin{tabular}{@{}lc@{}}
 \toprule
 Algorithm & Relative Burden \\
 \midrule
 P\&O           & 1.00 \\
-IncCond        & 0.74 \\
-Periodic Scan  & 2.87 \\
-SMC            & 2.45 \\
-Q-learning     & 37.57 \\
-Fuzzy Logic    & 243.72 \\
+IncCond        & 0.72 \\
+SMC            & 1.52 \\
+Periodic Scan  & 1.62 \\
+Q-learning     & 21.31 \\
+Fuzzy $5\times5$ & 154.5\textsuperscript{a} \\
+Fuzzy $3\times3$ & 187.9\textsuperscript{a} \\
+Fuzzy Logic ($7\times7$) & 204.7\textsuperscript{a} \\
 \bottomrule
+\multicolumn{2}{l}{\footnotesize\textsuperscript{a}Exact value noise-sensitive at this timescale; see discussion above.}
 \end{tabular}
 \end{table}
 
@@ -596,33 +767,58 @@ five single-mechanism algorithms, SMC gives the best steady-state tracking
 efficiency and lowest oscillation at a computational cost still well
 below the fuzzy and learning-based paradigms, but it -- and every other
 single-mechanism algorithm, regardless of paradigm -- converges to a
-genuinely suboptimal local maximum roughly 8\% to 62\% of the time on two
-of the four partial-shading patterns tested (Pattern A and Pattern B),
-which a direct dense duty-cycle sweep confirms are truly bimodal in the
-converter's reachable operating range. Critically, this is a real
-algorithmic limitation of local search and not an artifact of an absent or
-miscomputed reference: the periodic-scan global-search baseline added in
-this remediation reaches the true reachable global maximum in
-\emph{every} Monte Carlo run across \emph{all four} partial-shading
-patterns, at the cost of a measurable, recurring tracking-efficiency and
-oscillation penalty even at steady state, where no global search is
-actually needed -- the classical scan-versus-track tradeoff, now
-quantified directly rather than assumed. Fuzzy logic's rule-reduction
-result is a genuine, statistically-supported contribution, but its
-absolute computational cost remains two orders of magnitude above the
-perturbative baselines even after reduction. Q-learning's dual-agent
-design closes most of its partial-shading generalization gap relative to
-the single-module-only design this remediation replaced, but the
-single-module agent used throughout the rest of the evaluation remains
-fragile to held-out conditions it was never trained to vary at all --
-sensor noise and a single-dimension temperature step are now its two
-\emph{worst} held-out categories, worse than any partial-shading pattern,
-as Section~\ref{sec:results}'s train-vs-held-out comparison shows. IncCond
-is the consistent outlier among local trackers, with a measurable,
-large-effect-size deficit under both sensor noise
+genuinely suboptimal local maximum on a substantial fraction of runs on
+\emph{every one} of the four partial-shading patterns tested, not only
+two of four: failure rates of $72\%$, $66\%$, $36\%$, and $10\%$ on
+simple, Pattern A, Pattern B, and Pattern C respectively, which a direct
+dense duty-cycle sweep confirms are all genuinely multimodal (two to five
+local maxima each) in the converter's reachable operating range under the
+per-topology-corrected load (Section~\ref{sec:per-topology-sizing}) --
+a materially worse picture for local search than an uncorrected,
+single-module-load analysis would report, in which only two of
+four patterns showed any local-search failure at all. Critically, this
+remains a real algorithmic limitation of local search and not an artifact
+of an absent or miscomputed reference: the periodic-scan global-search
+baseline reaches the true reachable global maximum in \emph{every} Monte
+Carlo run across \emph{all four} partial-shading patterns, at the cost of
+a measurable, recurring tracking-efficiency and oscillation penalty even
+at steady state, where no global search is actually needed -- the
+classical scan-versus-track tradeoff, now quantified directly rather than
+assumed, and in one pattern (Pattern B) even outperformed on raw tracking
+efficiency by Q-learning's learned policy, which pays no equivalent
+recurring cost once settled. Fuzzy logic's rule-reduction result is a
+genuine, statistically-supported contribution, but its absolute
+computational cost remains two orders of magnitude above the perturbative
+baselines even after reduction, and the reduced variants' own relative
+cost to each other is not reliably resolved by this paper's measurement
+methodology (Section~\ref{sec:computational-burden}). Q-learning's
+dual-agent design narrows its partial-shading generalization gap relative
+to a single-module-only design trained on no shading at all, but a direct
+dump of both string-topology agents' learned policies shows a
+near-constant "decrease duty" action in roughly $97\%$ of discretized
+states for both agents and "hold" in none -- evidence that the learned
+policy is a structural directional bias rather than a genuinely
+context-sensitive one, and the likely explanation for why this same
+agent design went from reaching $100\%$ convergence on Pattern A under an
+earlier, uncorrected load to only $8\%$ under the corrected one: the
+policy did not change, but the basin geometry its bias happens to drift
+toward did. The single-module agent used throughout the rest of the
+evaluation remains fragile to held-out conditions it was never trained to
+vary at all -- sensor noise and a single-dimension temperature step
+remain its two \emph{worst} held-out categories, worse than any
+partial-shading pattern though by a narrower margin than previously
+reported, as Section~\ref{sec:results}'s train-vs-held-out comparison
+shows. IncCond is the consistent outlier among local trackers, with a
+measurable, large-effect-size deficit under both sensor noise
 (Section~\ref{sec:sensor-noise-results}) and partial shading
-(Section~\ref{sec:partial-shading-results}) traced to the same mechanism:
-its direction decision depends on a voltage/current difference that is an
-order of magnitude smaller than realistic measurement noise at this
-panel's operating voltages. See Section~\ref{sec:conclusion} for the
-limitations this implies.
+(Section~\ref{sec:partial-shading-results}): unlike the other local
+trackers, which cluster cleanly into the landscape's identified local
+maxima, IncCond's final power spreads diffusely across many intermediate
+values that match none of them cleanly (up to 15 distinct levels on a
+single pattern), consistent with -- though not conclusively isolated as
+identical to -- the same decision-rule mechanism documented under sensor
+noise: its direction decision depends on a voltage/current difference
+that is an order of magnitude smaller than realistic measurement noise,
+and partial shading's bypass-diode transitions create analogously small
+voltage steps at points that are not themselves local maxima. See
+Section~\ref{sec:conclusion} for the limitations this implies.

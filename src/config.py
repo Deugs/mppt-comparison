@@ -61,13 +61,56 @@ SATURATION_CURRENT_INITIAL_GUESS = 1e-10  # A, for Is1 and Is2
 
 # --- Boost converter design ---
 CONVERTER_SWITCHING_FREQ_HZ = 20e3
-CONVERTER_VIN_MIN = 20.0  # V
-CONVERTER_VIN_MAX = 40.0  # V
-CONVERTER_VOUT = 48.0  # V
-CONVERTER_PMAX = 250.0  # W
+CONVERTER_VIN_MIN = 20.0  # V, single-module sizing; scale by num_modules for a string
+CONVERTER_VIN_MAX = 40.0  # V, single-module sizing; scale by num_modules for a string
+CONVERTER_VOUT = 48.0  # V, shared DC bus voltage -- same regardless of topology
+CONVERTER_PMAX = 250.0  # W, single-module rating
 CONVERTER_INDUCTOR_RIPPLE_FRAC = 0.30  # fraction of average inductor current
 CONVERTER_OUTPUT_RIPPLE_FRAC = 0.01  # fraction of output voltage
-CONVERTER_LOAD_RESISTANCE = CONVERTER_VOUT**2 / CONVERTER_PMAX  # ~9.2 Ohm
+CONVERTER_LOAD_RESISTANCE = CONVERTER_VOUT**2 / CONVERTER_PMAX  # ~9.2 Ohm, single-module
+
+
+def converter_load_resistance(num_modules: int = 1) -> float:
+    """Load resistance for a dedicated `num_modules`-module-string converter.
+
+    CLAUDE.md Phase 6 / second major-revision remediation: a peer reviewer
+    correctly identified that the single-module `CONVERTER_LOAD_RESISTANCE`
+    (~9.2 Ohm, sized for one 250 W module) was being reused unmodified for
+    2- and 3-module partial-shading strings.
+
+    The fix is *not* simply "rescale the load to the string's rated power at
+    a fixed 48 V bus" (`Vout^2/(n*Pmax)`) -- that direction is physically
+    backwards for a *series* string. N modules in series at the same current
+    have N times the single module's Vmp/Voc (90.3 V / 111.6 V for a
+    3-module string's unshaded Vmp/Voc at STC, vs. 30.1 V / 37.2 V for one
+    module), so the string's own natural MPP resistance R_mp = Vmp/Imp scales
+    *up* by N (same Imp, N times the voltage), not down. Reusing a fixed 48 V
+    bus for every topology while shrinking R_load would put the converter's
+    entire reachable R_in = R_load*(1-D)^2 range (D clamped to
+    [MPPT_DUTY_MIN, MPPT_DUTY_MAX]) *below* the string's actual R_mp for
+    every valid duty cycle -- confirmed directly: at the single-module
+    design's R_load/n, a 3-module string's reachable R_in tops out at ~2.77
+    Ohm, far short of its ~10.9 Ohm unshaded R_mp, forcing every algorithm
+    into a permanently current-saturated, far-below-MPP operating regime
+    regardless of shading. A single fixed 48 V bus also cannot be a boost
+    converter's *input* once a string's own Vmp exceeds 48 V (2+ modules in
+    series), which is the root of the reviewer's separate Vin/Vout
+    inconsistency complaint.
+
+    Both problems are resolved together by assuming each string topology has
+    its own dedicated converter and DC bus, scaled by `num_modules`
+    (`Vout_string = num_modules * CONVERTER_VOUT`, `Pmax_string =
+    num_modules * CONVERTER_PMAX`) -- preserving the single-module design's
+    boost ratio and R_in-vs-R_mp bracketing for every topology:
+
+        R_load(n) = Vout_string^2 / Pmax_string
+                  = (n*CONVERTER_VOUT)^2 / (n*CONVERTER_PMAX)
+                  = n * CONVERTER_LOAD_RESISTANCE
+
+    `num_modules=1` reproduces `CONVERTER_LOAD_RESISTANCE` exactly.
+    """
+    return num_modules * CONVERTER_LOAD_RESISTANCE
+
 
 # --- MPPT / scenario constants ---
 MPPT_CONVERGENCE_THRESHOLD = 0.02  # 2% of MPP, per CLAUDE.md convention

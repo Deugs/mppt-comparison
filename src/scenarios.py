@@ -644,25 +644,39 @@ def run_full_sweep(
                 )
             )
 
-    if baseline_key in algorithms:
-        log("Measuring computational burden (mean step() time per algorithm)")
+    log("Measuring computational burden (mean step() time per algorithm)")
+    burden_algorithms = dict(algorithms)
+    if baseline_key not in burden_algorithms:
+        # e.g. a fuzzy-rule-base-variants-only sweep: CLAUDE.md Phase 6 /
+        # second major-revision remediation -- a peer reviewer correctly
+        # identified that this branch used to *skip* computational-burden
+        # measurement entirely rather than synthesize a baseline, so
+        # fuzzy_5x5/fuzzy_3x3's actual per-step cost was asserted in prose
+        # but never measured. Build a standalone baseline instance (cheap,
+        # stateless construction) purely for timing, rather than requiring
+        # the caller to include it in the swept algorithm roster.
+        from .algorithms.p_and_o import PerturbObserve
+
+        if baseline_key == "p_and_o":
+            burden_algorithms = {baseline_key: PerturbObserve(), **burden_algorithms}
+        else:
+            log(
+                f"Skipping computational burden measurement (no synthesis rule "
+                f"for baseline '{baseline_key}')"
+            )
+            burden_algorithms = {}
+
+    if burden_algorithms:
         step_times = {
             name: metrics.mean_step_execution_time(
                 algorithm, config.PANEL_VMP_STC, config.PANEL_IMP_STC, 0.3
             )
-            for name, algorithm in algorithms.items()
+            for name, algorithm in burden_algorithms.items()
         }
         rows.extend(
             computational_burden_rows(
                 step_times, baseline_key=baseline_key, base_seed=base_seed
             )
-        )
-    else:
-        # e.g. a fuzzy-rule-base-variants-only sweep, which has no "p_and_o"
-        # entry to normalize against -- skip rather than crash; the core
-        # sweep already recorded computational burden for the baseline.
-        log(
-            f"Skipping computational burden measurement (baseline '{baseline_key}' not in this sweep's algorithms)"
         )
 
     return pd.DataFrame(rows)

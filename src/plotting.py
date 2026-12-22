@@ -504,7 +504,10 @@ def main():
             for name, algo in shading_algorithms.items()
         }
         _, _, _, shading_mpp = reachable_global_mpp(
-            pv_string, shading_scenario.irradiances, shading_scenario.temperature_c
+            pv_string,
+            shading_scenario.irradiances,
+            shading_scenario.temperature_c,
+            load_resistance=config.converter_load_resistance(num_shading_modules),
         )
         paths.append(
             plot_tracking_trajectory(

@@ -46,19 +46,24 @@ two disagree whenever the nominal maximum requires an input resistance the
 converter cannot present at any valid duty cycle. Under this corrected
 reference, sliding mode control achieves the highest steady-state tracking
 efficiency (99.90\%), and the five single-mechanism algorithms converge to
-a suboptimal local maximum on a substantial fraction of runs on two of
-four partial-shading patterns -- confirmed by a duty-cycle landscape sweep
-to be truly bimodal -- while the added global-search baseline reaches the
+a suboptimal local maximum on a substantial fraction of runs on
+\emph{all four} partial-shading patterns tested -- confirmed by a
+duty-cycle landscape sweep, using each string topology's own
+correctly-scaled converter load, to be genuinely multimodal (two to five
+local maxima each) -- while the added global-search baseline reaches the
 true reachable global maximum in every run across all four patterns, at a
 recurring tracking-efficiency cost from its periodic re-scans. A
 dual-agent Q-learning design, trained in part on shading patterns distinct
-from every evaluation pattern, closes most of its partial-shading
-generalization gap relative to a single-module-only design, but
-single-dimension held-out conditions (sensor noise, a temperature step)
-remain its most severe failure modes. A reduced 5$\times$5 fuzzy rule base
-closely matches the full 7$\times$7 base's tracking efficiency, relevant
-given fuzzy logic's $\sim$244$\times$ per-step cost relative to P\&O. All
-code, data, and figures are released under an open-source license for full
+from every evaluation pattern, narrows its partial-shading generalization
+gap relative to a single-module-only design trained on no shading at all,
+though a direct inspection of its learned policy shows a near-constant
+directional bias rather than genuine pattern-level generalization; its
+single-module counterpart's single-dimension held-out conditions (sensor
+noise, a temperature step) remain its most severe failure modes. A
+reduced 5$\times$5 fuzzy rule base closely matches the full 7$\times$7
+base's tracking efficiency, relevant given fuzzy logic's roughly two
+orders of magnitude higher per-step cost relative to P\&O. All code,
+data, and figures are released under an open-source license for full
 reproducibility.
 \end{abstract}
 

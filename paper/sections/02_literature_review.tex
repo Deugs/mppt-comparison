@@ -90,12 +90,12 @@ wolf optimizer to tune controller gains rather than relying on a
 hand-tuned boundary layer as this paper does, illustrating one direction
 (automated gain tuning) this paper's grid-searched
 \texttt{SMC\_K}/\texttt{SMC\_Q}/\texttt{SMC\_BOUNDARY} constants
-(\texttt{config.py}) could be extended toward. Per CLAUDE.md's own caution,
-no single PV-SMC paper combines this exact surface, reaching law, and
-boundary-layer choice at once (a search for one during this literature
-review turned up several partial matches -- e.g.\ a multi-power reaching
-law with a sigmoid switching function -- but none matching all three
-design choices simultaneously); the design lineage is instead cited
+(\texttt{config.py}) could be extended toward. No single PV-SMC paper
+combines this exact surface, reaching law, and boundary-layer choice at
+once (a search for one during this literature review turned up several
+partial matches -- e.g.\ a multi-power reaching law with a sigmoid
+switching function -- but none matching all three design choices
+simultaneously); the design lineage is instead cited
 piece-by-piece: $s=dP/dV$ as the common surface choice
 \cite{ahmad2020application}, the exponential reaching law from
 \cite{gao1993variable}, and the boundary-layer chattering mitigation from

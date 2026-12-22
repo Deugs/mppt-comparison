@@ -19,32 +19,52 @@ and learning-based paradigms. A reduced $5\times5$ fuzzy rule base closely,
 though not statistically indistinguishably, matched the full $7\times7$
 base's performance, a genuine rule-reduction contribution given fuzzy
 logic's substantial computational overhead. Most significantly, a direct
-duty-cycle landscape sweep confirms that two of the four partial-shading
-patterns tested (Pattern A and Pattern B) are genuinely bimodal within the
+duty-cycle landscape sweep, using each string topology's own
+correctly-scaled converter load (Section~\ref{sec:per-topology-sizing}),
+confirms that \emph{all four} partial-shading patterns tested are
+genuinely multimodal (two to five local maxima each) within the
 converter's reachable operating range, and every single-mechanism
 algorithm -- including the model-based SMC controller with its
 Lyapunov-based local stability argument for its reaching law -- converges
-to the lower-power basin on a substantial fraction of runs, a real
-algorithmic limitation rather than an artifact of an unreachable or
-miscomputed reference. The added periodic-scan global-search baseline
-confirms this directly: it reaches the true reachable global maximum in
-\emph{every} Monte Carlo run across all four partial-shading patterns,
-at the cost of a measurable, recurring tracking-efficiency and oscillation
-penalty from its periodic re-scans, even at steady state where no global
-search is needed -- the classical scan-versus-track tradeoff, now
-quantified rather than assumed. Q-learning's dual-agent design, whose
-string-topology agent is trained on shading patterns distinct from every
-evaluation pattern, closes most of its partial-shading generalization gap
-relative to the single-module-only design this remediation replaced; the
-single-module agent's worst held-out failures are now sensor noise and a
-single-dimension temperature step, not partial shading, showing that
-training on \emph{some} instances of a condition category closes most,
-but not all, of that category's generalization gap. IncCond showed a
-consistent, large-effect-size deficit under both sensor noise and partial
-shading, traced to the same mechanism: its direction decision depends on a
-voltage/current difference an order of magnitude smaller than realistic
-measurement noise at this panel's operating voltages, reported here as a
-genuine algorithmic limitation rather than silently retuned away. An
+to a non-global basin on a substantial fraction of runs on every one of
+them, with failure rates ranging from $10\%$ (the mildest pattern) to
+$72\%$ (the most severe), a real algorithmic limitation rather than an
+artifact of an unreachable or miscomputed reference. The added
+periodic-scan global-search baseline confirms this directly: it reaches
+the true reachable global maximum in \emph{every} Monte Carlo run across
+all four partial-shading patterns, at the cost of a measurable, recurring
+tracking-efficiency and oscillation penalty from its periodic re-scans,
+even at steady state where no global search is needed -- the classical
+scan-versus-track tradeoff, now quantified rather than assumed, and in one
+pattern even outperformed on raw tracking efficiency by Q-learning's
+learned policy, which pays no equivalent recurring cost once settled.
+Q-learning's dual-agent design, whose string-topology agent is trained on
+shading patterns distinct from every evaluation pattern, narrows its
+partial-shading generalization gap relative to a single-module-only
+design trained on no shading at all; but a direct dump of both
+string-topology agents' learned greedy policies shows a near-constant
+"decrease duty" action in roughly $97\%$ of discretized states and "hold"
+in none, evidence that the policy is a structural directional bias rather
+than a genuinely context-sensitive one -- and the most defensible
+explanation for why the same agent design's convergence rate on one
+pattern collapsed from $100\%$ under an uncorrected, single-module-sized
+converter load to $8\%$ under the corrected one: the policy itself did
+not change, but the basin geometry its bias happens to drift toward did.
+The single-module agent's worst held-out failures remain sensor noise and
+a single-dimension temperature step, not partial shading, though by a
+narrower margin than an uncorrected-load analysis would suggest, showing
+that training on \emph{some} instances of a condition category closes
+most, but not all, of that category's generalization gap. IncCond showed
+a consistent, large-effect-size deficit under both sensor noise and
+partial shading: unlike the other local trackers, which cluster cleanly
+into the landscape's identified local maxima, IncCond's converged power
+spreads diffusely across many intermediate values that match none of
+them cleanly, consistent with -- though not conclusively isolated as
+identical to -- the same decision-rule mechanism documented under sensor
+noise, where its direction decision depends on a voltage/current
+difference an order of magnitude smaller than realistic measurement
+noise at this panel's operating voltages, reported here as a genuine
+algorithmic limitation rather than silently retuned away. An
 implementation defect in IncCond and SMC's boundary-case logic was
 identified and corrected during development
 (Section~\ref{sec:partial-shading-results}): both had misread being clamped
@@ -78,7 +98,14 @@ shows training on \emph{some} shading patterns already closes most, but not
 all, of the string-topology agent's partial-shading gap) is an open
 question this paper does not attempt to fully answer, since doing so
 changes the fair-comparison premise of evaluating the same tabular design
-used throughout. Fourth, this
+used throughout. Fourth, each partial-shading scenario is one specific,
+fixed per-module irradiance pattern evaluated across 50 runs of randomized
+\emph{initial duty cycle only} (Section~\ref{sec:scenarios}); the
+convergence-rate split observed on each multimodal pattern is consequently
+a direct readout of how that fixed randomized starting point distributes
+across that pattern's own reachable basins, not a claim about shading
+patterns in general -- a stronger claim would require Monte-Carlo-varying
+the shading pattern itself, which this paper does not attempt. Fifth, this
 is a simulation-only study; while the two-diode model is quantitatively
 validated against a real datasheet (Section~\ref{sec:model-validation}),
 hardware validation would strengthen any of these conclusions further.
@@ -97,11 +124,18 @@ this paper deliberately excludes, to avoid the saturated "yet another
 bio-inspired optimizer" pattern) against this paper's periodic-scan
 baseline and partial-shading scenarios directly: this paper shows a
 \emph{classical}, non-metaheuristic global-search method already resolves
-the bimodal patterns' convergence problem at a tracking-efficiency cost,
-so the open question for a future metaheuristic benchmark is not whether
-global search helps -- this paper already answers that -- but whether a
-metaheuristic can match periodic-scan's global-search reliability at a
-lower recurring efficiency cost.
+every tested pattern's convergence problem, multimodal or not, at a
+tracking-efficiency cost, so the open question for a future metaheuristic
+benchmark is not whether global search helps -- this paper already
+answers that -- but whether a metaheuristic can match periodic-scan's
+global-search reliability at a lower recurring efficiency cost. A third
+direction, raised by this paper's own fixed-pattern scenario design
+above, is Monte-Carlo-varying the shading pattern itself -- randomized
+per-module irradiance draws rather than a handful of fixed named
+patterns -- to characterize each pattern's degree of multimodality (from
+the mildest two-maxima case to the most severe five-maxima case observed
+here) as a property of a distribution over shading conditions rather
+than four specific configurations.
 Finally, the DCM/light-load confound flagged above is a concrete,
 answerable question -- rerunning the low-irradiance and partial-shading
 scenarios with a converter design that stays in CCM across the full

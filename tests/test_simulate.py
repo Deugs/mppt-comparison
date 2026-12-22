@@ -108,3 +108,57 @@ def test_reachable_global_mpp_strictly_below_unconstrained_under_low_irradiance_
     r_in = effective_input_resistance(config.CONVERTER_LOAD_RESISTANCE, d)
     assert r_in <= config.CONVERTER_LOAD_RESISTANCE
     assert i == pytest.approx(v / r_in, rel=1e-5)
+
+
+def test_converter_load_resistance_scales_up_with_num_modules():
+    """CLAUDE.md Phase 6 / second major-revision remediation: a peer reviewer
+    correctly identified that a single, single-module-sized load resistance
+    was being reused unmodified for multi-module strings. The fix must scale
+    *up* with num_modules (a series string's own R_mp = Vmp/Imp scales up by
+    N, same Imp at N times the voltage) -- scaling down, as a naive
+    fixed-output-bus power argument would suggest, puts the converter's
+    entire reachable R_in range below the string's own MPP resistance for
+    every valid duty cycle (see the function's docstring)."""
+    assert config.converter_load_resistance(1) == pytest.approx(
+        config.CONVERTER_LOAD_RESISTANCE
+    )
+    assert config.converter_load_resistance(2) == pytest.approx(
+        2 * config.CONVERTER_LOAD_RESISTANCE
+    )
+    assert config.converter_load_resistance(3) == pytest.approx(
+        3 * config.CONVERTER_LOAD_RESISTANCE
+    )
+
+
+def test_reachable_global_mpp_with_topology_correct_load_brackets_string_r_mp():
+    """A 3-module unshaded string's natural R_mp (~Vmp_string/Imp, roughly 3x
+    a single module's) must fall within the *topology-correct* load's
+    reachable R_in range -- the single-module-sized load's range falls
+    entirely below it (confirmed during this investigation), which would
+    force every algorithm into a permanently current-saturated, far-below-MPP
+    regime regardless of shading."""
+    params = extract_two_diode_parameters(
+        voc=config.PANEL_VOC_STC,
+        isc=config.PANEL_ISC_STC,
+        vmp=config.PANEL_VMP_STC,
+        imp=config.PANEL_IMP_STC,
+    )
+    num_modules = 3
+    pv_string = PVString([PVModule(params) for _ in range(num_modules)])
+    irradiances = [config.STC_IRRADIANCE] * num_modules
+    load_resistance = config.converter_load_resistance(num_modules)
+
+    d, v, i, p = reachable_global_mpp(
+        pv_string, irradiances, load_resistance=load_resistance
+    )
+    r_mp_string = num_modules * (config.PANEL_VMP_STC / config.PANEL_IMP_STC)
+    r_in_min = effective_input_resistance(load_resistance, config.MPPT_DUTY_MAX)
+    r_in_max = effective_input_resistance(load_resistance, config.MPPT_DUTY_MIN)
+    assert r_in_min <= r_mp_string <= r_in_max
+
+    # And the single-module-sized load's range does NOT bracket it -- this is
+    # the bug being guarded against, not merely a difference in magnitude.
+    old_r_in_max = effective_input_resistance(
+        config.CONVERTER_LOAD_RESISTANCE, config.MPPT_DUTY_MIN
+    )
+    assert old_r_in_max < r_mp_string

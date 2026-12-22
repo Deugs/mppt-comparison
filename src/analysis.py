@@ -458,6 +458,18 @@ def run_tost(
     (every run agrees exactly) is handled explicitly rather than dividing by
     zero: equivalence then depends only on whether that constant difference
     itself is within `margin`.
+
+    Also returns `diff_ci95_low`/`diff_ci95_high` (the paired difference's
+    95% CI, via `_mean_ci95`) alongside the TOST verdict (CLAUDE.md Phase 6 /
+    second major-revision remediation): a peer reviewer correctly pointed out
+    that a bare TOST p-value can be vanishingly small (e.g. 1e-110) in a way
+    that adds no information beyond the pass/fail verdict itself, and that an
+    equivalence margin lenient enough to pass every comparison (as this
+    paper's shared 2pp margin does for fuzzy_3x3, not just fuzzy_5x5) doesn't
+    by itself distinguish "closer to equivalent" from "further from
+    equivalent" among comparisons that all pass. The paired-difference CI
+    does: a narrower CI closer to zero is a more informative basis for
+    ranking how close two algorithms are than the TOST p-value is.
     """
     sub = df[
         (df.scenario == scenario)
@@ -478,6 +490,8 @@ def run_tost(
             **base,
             "n_pairs": 0,
             "mean_diff": float("nan"),
+            "diff_ci95_low": float("nan"),
+            "diff_ci95_high": float("nan"),
             "p_tost": float("nan"),
             "equivalent": None,
             "note": "one or both algorithms missing from this scenario/metric",
@@ -490,6 +504,8 @@ def run_tost(
             **base,
             "n_pairs": n_pairs,
             "mean_diff": float("nan"),
+            "diff_ci95_low": float("nan"),
+            "diff_ci95_high": float("nan"),
             "p_tost": float("nan"),
             "equivalent": None,
             "note": "insufficient paired data (fewer than 2 runs where both converged)",
@@ -498,6 +514,7 @@ def run_tost(
     diff = (paired[algorithm_a] - paired[algorithm_b]).to_numpy()
     mean_diff = float(diff.mean())
     sd_diff = diff.std(ddof=1)
+    diff_ci_low, diff_ci_high = _mean_ci95(diff)
 
     if sd_diff == 0.0:
         equivalent = abs(mean_diff) < margin
@@ -505,6 +522,8 @@ def run_tost(
             **base,
             "n_pairs": n_pairs,
             "mean_diff": mean_diff,
+            "diff_ci95_low": mean_diff,
+            "diff_ci95_high": mean_diff,
             "p_tost": 0.0 if equivalent else 1.0,
             "equivalent": equivalent,
             "note": "paired differences have zero variance (degenerate case)",
@@ -521,6 +540,8 @@ def run_tost(
         **base,
         "n_pairs": n_pairs,
         "mean_diff": mean_diff,
+        "diff_ci95_low": diff_ci_low,
+        "diff_ci95_high": diff_ci_high,
         "p_tost": p_tost,
         "equivalent": bool(p_tost < alpha),
         "note": None,
